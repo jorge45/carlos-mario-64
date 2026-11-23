@@ -56,15 +56,17 @@
     <!-- RACE SCREEN -->
     <section id="screen-race" class="screen">
       <canvas id="race-canvas"></canvas>
-      <div id="hud-top-bar"></div>
-      <div id="hud-lap">VUELTA 1/3</div>
-      <div id="hud-time">TIME 00:00.0</div>
-      <div id="hud-pos">POS 1/8</div>
+      <div id="hud-positions"></div>
+      <div id="hud-lap">LAP 1/3</div>
+      <div id="hud-time">0'00"00</div>
+      <div id="hud-place">1<span>st</span></div>
+      <canvas id="hud-minimap" width="180" height="180"></canvas>
       <div id="race-message"></div>
     </section>
 
   </div>
 
+  <script src="js/vendor/three.min.js"></script>
   <script src="js/data.js"></script>
   <script src="js/track.js"></script>
   <script src="js/race.js"></script>

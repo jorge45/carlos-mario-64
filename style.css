@@ -249,19 +249,49 @@ html, body {
   height: 100%;
   display: block;
 }
-#hud-top-bar {
+/* Columna de posiciones (izquierda) estilo Mario Kart 64 */
+#hud-positions {
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 10px;
-  background: repeating-linear-gradient(90deg, #111 0 24px, #eee 24px 48px);
+  top: 16px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
 }
+.pos-slot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pos-num {
+  font-size: 1.1vw;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+  width: 1.1vw;
+  text-align: right;
+}
+.pos-face {
+  width: 3vw;
+  height: 3vw;
+  min-width: 34px;
+  min-height: 34px;
+  object-fit: cover;
+  border: 3px solid #7a5cff;
+  border-radius: 4px;
+  background: #000;
+}
+.pos-slot.is-player .pos-face {
+  border-color: #3ea7ff;
+  box-shadow: 0 0 10px #3ea7ff;
+}
+
 #hud-lap {
   position: absolute;
   top: 18px;
-  left: 20px;
-  font-size: 2.2vw;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 2.4vw;
   font-weight: 900;
   letter-spacing: 1px;
   background-image: linear-gradient(180deg, #ff9ff3 0%, #d63384 100%);
@@ -273,25 +303,38 @@ html, body {
 #hud-time {
   position: absolute;
   top: 18px;
-  right: 20px;
-  font-size: 1.8vw;
+  right: 24px;
+  font-size: 2.2vw;
   font-weight: 900;
   letter-spacing: 1px;
-  background-image: linear-gradient(180deg, #ffe066 0%, #ff8c00 100%);
+  background-image: linear-gradient(180deg, #a8ff4d 0%, #ffe066 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
   filter: drop-shadow(2px 2px 0 #000);
 }
-#hud-pos {
+#hud-place {
   position: absolute;
-  top: 60px;
-  right: 20px;
-  font-size: 1.4vw;
+  bottom: 18px;
+  left: 28px;
+  font-size: 5vw;
   font-weight: 900;
-  letter-spacing: 1px;
-  color: #fff;
-  text-shadow: 2px 2px 0 #000;
+  font-style: italic;
+  color: #ffe600;
+  text-shadow: 3px 3px 0 #000, -1px -1px 0 #000;
+  line-height: 1;
+}
+#hud-place span {
+  font-size: 2.4vw;
+  vertical-align: super;
+}
+#hud-minimap {
+  position: absolute;
+  bottom: 18px;
+  right: 18px;
+  width: 180px;
+  height: 180px;
+  opacity: 0.9;
 }
 #race-message {
   position: absolute;
