@@ -27,16 +27,19 @@ function updateMusicBtn() {
   musicBtn.textContent = off ? "🔇" : "🔊";
   musicBtn.classList.toggle("muted", off);
 }
+// La canción SOLO suena en la carrera (no en los menús). Se llama en startRace().
 function startMusic() {
   ensureSfx();
-  if (musicStarted || userPausedMusic) return;
+  if (userPausedMusic) return;         // si el jugador la apagó, respétalo
   musicStarted = true;
-  // se intenta en cuanto carga; si el navegador lo bloquea, se reintenta
-  // con la primera interacción del usuario (tecla/clic/toque)
-  bgMusic.play().then(updateMusicBtn).catch(() => { musicStarted = false; });
+  bgMusic.play().then(updateMusicBtn).catch(() => {});
+}
+function stopMusic() {
+  bgMusic.pause();
+  updateMusicBtn();
 }
 function toggleMusic() {
-  if (bgMusic.paused) { userPausedMusic = false; musicStarted = true; bgMusic.play().catch(() => {}); }
+  if (bgMusic.paused) { userPausedMusic = false; bgMusic.play().catch(() => {}); }
   else { userPausedMusic = true; bgMusic.pause(); }
   updateMusicBtn();
 }
@@ -79,15 +82,39 @@ function playBump() {
 }
 window.playBump = playBump;
 
-// intento inmediato + reintento en la primera interacción (política de autoplay)
-startMusic();
-["pointerdown", "keydown", "touchstart"].forEach((ev) =>
-  window.addEventListener(ev, startMusic));
+// precalienta el AudioContext (para el golpe) con la primera interacción
+window.addEventListener("pointerdown", ensureSfx);
+window.addEventListener("keydown", ensureSfx);
+
+// ---------- VOCES DE PERSONAJE (al seleccionar en la pantalla de personajes) ----------
+const charVoices = {};
+CHARACTERS.forEach((c) => {
+  const a = new Audio(`sonidos/voces/${c.id}.mp3`);
+  a.preload = "auto";
+  a.volume = 0.9;
+  charVoices[c.id] = a;
+});
+let currentVoice = null;
+function stopCharVoice() {
+  if (currentVoice) { currentVoice.pause(); currentVoice.currentTime = 0; currentVoice = null; }
+}
+function playCharVoice(id) {
+  stopCharVoice();
+  const a = charVoices[id];
+  if (!a) return;
+  a.currentTime = 0;
+  a.play().catch(() => {});
+  currentVoice = a;
+}
 
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
   screens[name].classList.add("active");
   state = name;
+  // al salir de la selección, corta la voz del personaje
+  if (name !== "select") stopCharVoice();
+  // la canción de fondo solo suena en la carrera
+  if (name !== "race") stopMusic();
 }
 
 // ---------- MODE SELECT ----------
@@ -122,6 +149,8 @@ function renderCharSelect() {
   const c = CHARACTERS[charIndex];
   document.getElementById("selected-face").style.backgroundImage = `url(${c.photo})`;
   document.getElementById("selected-name").textContent = c.name;
+  // suena la voz del personaje resaltado (solo dentro de la pantalla de selección)
+  if (state === "select") playCharVoice(c.id);
 }
 
 function confirmCharacter() {
@@ -138,12 +167,12 @@ function startRace() {
   if (currentRace) currentRace.stop();
   currentRace = new Race(canvas, selectedCharacter);
   currentRace.start();
+  startMusic(); // la canción arranca aquí, al iniciar la carrera
 }
 
 // ---------- INPUT GLOBAL ----------
 window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM") { toggleMusic(); return; } // tecla M: pausar/activar música
-  startMusic(); // arranca la música de fondo con la primera tecla
   switch (state) {
     case "title":
       if (e.code === "Enter" || e.code === "Space") {
@@ -159,8 +188,8 @@ window.addEventListener("keydown", (e) => {
       if (e.code === "Enter") {
         if (modeIndex === 0) {
           charIndex = 0;
-          renderCharSelect();
-          showScreen("select");
+          showScreen("select");   // primero activa la pantalla…
+          renderCharSelect();     // …para que suene la voz del 1er personaje
         }
         // modo 2 jugadores: deshabilitado por ahora
       }
@@ -169,11 +198,12 @@ window.addEventListener("keydown", (e) => {
 
     case "select": {
       const cols = 4;
+      const prev = charIndex;
       if (e.code === "ArrowRight") charIndex = Math.min(CHARACTERS.length - 1, charIndex + 1);
       if (e.code === "ArrowLeft") charIndex = Math.max(0, charIndex - 1);
       if (e.code === "ArrowDown") charIndex = Math.min(CHARACTERS.length - 1, charIndex + cols);
       if (e.code === "ArrowUp") charIndex = Math.max(0, charIndex - cols);
-      renderCharSelect();
+      if (charIndex !== prev) renderCharSelect();   // solo re-suena si cambió
       if (e.code === "Enter") confirmCharacter();
       if (e.code === "Escape") showScreen("mode");
       break;
