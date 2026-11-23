@@ -7,8 +7,8 @@ const ACCEL = 55;
 const BRAKE = 95;
 const OFFROAD_MAX = MAX_SPEED * 0.45;
 const OFFROAD_DECEL = 70;
-const STEER = 20;            // desplazamiento lateral por seg a velocidad máxima
-const CENTRIFUGAL = 10;
+const STEER = 16;            // desplazamiento lateral por seg a velocidad máxima
+const CENTRIFUGAL = 110;     // deriva suave hacia afuera en curvas (escalada por dt)
 
 class Race {
   constructor(canvas, character) {
@@ -155,8 +155,11 @@ class Race {
     // Línea de meta
     this._buildFinishLine();
 
-    // Árboles a lo largo del lado interior
+    // Árboles, arbustos y flores
     this._buildTrees();
+
+    // Montañas de fondo, nubes y flores
+    this._buildScenery();
   }
 
   _mesh(pos, uv, idx, material, yOffset = 0) {
@@ -187,47 +190,146 @@ class Race {
   }
 
   _buildTrees() {
-    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x6b4a2b });
-    const leafMat = new THREE.MeshLambertMaterial({ color: 0x2f9e44 });
-    const trunkGeo = new THREE.CylinderGeometry(0.5, 0.7, 3, 6);
-    const leafGeo = new THREE.SphereGeometry(2.6, 8, 6);
-    const count = 46;
+    const trunkMat = new THREE.MeshLambertMaterial({ map: this._woodTexture() });
+    const foliageTex = this._foliageTexture();
+    const leafMat = new THREE.MeshLambertMaterial({ map: foliageTex, flatShading: true });
+    const trunkGeo = new THREE.CylinderGeometry(0.4, 0.6, 3, 7);
+    // follaje en varias esferas apiladas para un árbol más frondoso
+    const leafGeos = [
+      new THREE.IcosahedronGeometry(2.6, 0),
+      new THREE.IcosahedronGeometry(2.0, 0),
+      new THREE.IcosahedronGeometry(1.5, 0),
+    ];
+    const bushMat = new THREE.MeshLambertMaterial({ map: foliageTex, flatShading: true });
+    const bushGeo = new THREE.IcosahedronGeometry(1.3, 0);
+
+    const count = 60;
     for (let i = 0; i < count; i++) {
       const u = i / count;
       const f = trackFrame(u);
-      const side = -1; // interior
-      const dist = ROAD_HALF + 10 + (i % 3) * 4;
+      // alterna árboles en ambos lados, a distintas distancias
+      const side = i % 2 === 0 ? -1 : 1;
+      const dist = ROAD_HALF + 8 + (i % 4) * 6 + Math.random() * 6;
       const x = f.pos.x + f.normal.x * dist * side;
       const z = f.pos.z + f.normal.z * dist * side;
+
       const g = new THREE.Group();
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
       trunk.position.y = 1.5;
-      const leaf = new THREE.Mesh(leafGeo, leafMat);
-      leaf.position.y = 4.2;
-      g.add(trunk); g.add(leaf);
+      g.add(trunk);
+      let y = 3.4;
+      leafGeos.forEach((geo, k) => {
+        const leaf = new THREE.Mesh(geo, leafMat);
+        leaf.position.y = y;
+        leaf.rotation.y = Math.random() * Math.PI;
+        g.add(leaf);
+        y += 1.4 - k * 0.2;
+      });
       g.position.set(x, 0, z);
-      const s = 0.8 + Math.random() * 0.6;
+      const s = 0.85 + Math.random() * 0.7;
       g.scale.set(s, s, s);
       this.scene.add(g);
+
+      // arbusto al pie de algunos árboles
+      if (i % 2 === 0) {
+        const bush = new THREE.Mesh(bushGeo, bushMat);
+        bush.position.set(x + (Math.random() - 0.5) * 6, 0.8, z + (Math.random() - 0.5) * 6);
+        bush.scale.setScalar(0.7 + Math.random() * 0.6);
+        this.scene.add(bush);
+      }
     }
   }
 
-  // ---------------- Karts ----------------
+  _buildScenery() {
+    // Panorama de montañas verdes alrededor (cilindro con textura pintada)
+    const panoTex = this._canvasTexture((g, w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#9fd8ff"); sky.addColorStop(1, "#cfeeff");
+      g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      // capas de colinas
+      const layers = [["#6fae5a", 0.55], ["#5c9e4a", 0.68], ["#4a8a3b", 0.82]];
+      for (const [color, base] of layers) {
+        g.fillStyle = color;
+        g.beginPath();
+        g.moveTo(0, h);
+        let x = 0;
+        g.lineTo(0, h * base);
+        while (x < w) {
+          const peak = h * base - (40 + Math.random() * 90);
+          g.quadraticCurveTo(x + 40, peak, x + 90, h * base);
+          x += 90;
+        }
+        g.lineTo(w, h); g.closePath(); g.fill();
+      }
+    }, 1024, 256);
+    panoTex.wrapS = THREE.RepeatWrapping;
+    panoTex.repeat.set(4, 1);
+    const pano = new THREE.Mesh(
+      new THREE.CylinderGeometry(620, 620, 220, 48, 1, true),
+      new THREE.MeshBasicMaterial({ map: panoTex, side: THREE.BackSide, fog: false })
+    );
+    pano.position.y = 60;
+    this.scene.add(pano);
+
+    // Nubes (sprites blancos en el cielo)
+    const cloudTex = this._canvasTexture((g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      g.fillStyle = "rgba(255,255,255,0.95)";
+      const blobs = [[64, 70, 40], [110, 80, 34], [160, 72, 30], [95, 55, 30], [135, 58, 26]];
+      for (const [x, y, r] of blobs) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); }
+    }, 220, 128);
+    for (let i = 0; i < 9; i++) {
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex, transparent: true, fog: false, depthWrite: false }));
+      const a = Math.random() * Math.PI * 2;
+      const d = 300 + Math.random() * 200;
+      s.position.set(Math.cos(a) * d, 90 + Math.random() * 60, Math.sin(a) * d);
+      const sc = 60 + Math.random() * 50;
+      s.scale.set(sc * 1.7, sc, 1);
+      this.scene.add(s);
+    }
+
+    // Flores de colores sobre el césped
+    const flowerTex = this._canvasTexture((g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const petals = ["#ff5d8f", "#ffd93d", "#ff8c42", "#c77dff", "#ffffff"];
+      g.fillStyle = petals[(Math.random() * petals.length) | 0];
+      for (let k = 0; k < 5; k++) {
+        const ang = (k / 5) * Math.PI * 2;
+        g.beginPath();
+        g.arc(32 + Math.cos(ang) * 14, 32 + Math.sin(ang) * 14, 11, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.fillStyle = "#ffdf3d";
+      g.beginPath(); g.arc(32, 32, 9, 0, Math.PI * 2); g.fill();
+    }, 64, 64);
+    for (let i = 0; i < 70; i++) {
+      const u = Math.random();
+      const f = trackFrame(u);
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const dist = ROAD_HALF + 4 + Math.random() * 40;
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flowerTex, transparent: true, depthWrite: false }));
+      s.position.set(f.pos.x + f.normal.x * dist * side, 0.8, f.pos.z + f.normal.z * dist * side);
+      s.scale.setScalar(1.3);
+      this.scene.add(s);
+    }
+  }
+
+  // ---------------- Karts (carros de balineras colombianos) ----------------
   _buildRacers() {
-    // Kart del jugador: modelo 3D visto desde atrás
-    this.playerKart = this._makePlayerKart(this.character);
+    // Kart del jugador: carro de balinera 3D visto desde atrás
+    this.playerKart = this._makeBalineraKart(this.character);
     this.scene.add(this.playerKart.group);
 
-    // Rivales: sprites con la cara, repartidos en la parrilla de salida
+    // Rivales: también carros de balineras 3D, en la parrilla de salida
     const rivals = CHARACTERS.filter((c) => c.id !== this.character.id);
     this.rivals = rivals.map((c, i) => {
-      const sprite = this._makeKartSprite(c);
-      this.scene.add(sprite);
+      const kart = this._makeBalineraKart(c);
+      this.scene.add(kart.group);
       const row = Math.floor(i / 2), col = i % 2;
       return {
         character: c,
-        sprite,
-        u: (-(row + 1) * 7) / TRACK_LENGTH,   // detrás de la línea
+        kart,
+        u: (-(row + 1) * 8) / TRACK_LENGTH,   // detrás de la línea
         lateral: col === 0 ? -5 : 5,
         lap: 1,
         laps: 0,
@@ -239,43 +341,70 @@ class Race {
     this.allRacers = [{ isPlayer: true }].concat(this.rivals);
   }
 
-  _makePlayerKart(character) {
+  // Construye un carro de balinera: tabla de madera, asiento, barandas
+  // pintadas, eje de dirección y ruedas pequeñas tipo balinera. Mira a +Z.
+  _makeBalineraKart(character) {
     const group = new THREE.Group();
+    const frameColor = new THREE.Color(character.color || "#2aa0d8");
+    const woodMat = new THREE.MeshLambertMaterial({ map: this._woodTexture() });
+    const frameMat = new THREE.MeshLambertMaterial({ color: frameColor });
+    const metalMat = new THREE.MeshLambertMaterial({ color: 0x9aa0a6 });
+    const seatMat = new THREE.MeshLambertMaterial({ color: 0x151515 });
+    const tireMat = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
+    const hubMat = new THREE.MeshLambertMaterial({ color: 0xd9b400 });
 
-    const bodyMat = new THREE.MeshLambertMaterial({ color: new THREE.Color(character.color || "#d63031") });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.0, 3.4), bodyMat);
-    body.position.y = 1.0;
-    group.add(body);
+    // Tabla principal (madera)
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.22, 4.3), woodMat);
+    deck.position.y = 0.55;
+    group.add(deck);
 
-    const nose = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.6, 1.2), bodyMat);
-    nose.position.set(0, 0.8, 2.0);
-    group.add(nose);
+    // Barandas laterales pintadas
+    const railGeo = new THREE.BoxGeometry(0.16, 0.3, 4.3);
+    const railL = new THREE.Mesh(railGeo, frameMat); railL.position.set(-0.64, 0.64, 0); group.add(railL);
+    const railR = new THREE.Mesh(railGeo, frameMat); railR.position.set(0.64, 0.64, 0); group.add(railR);
 
-    const wheelGeo = new THREE.CylinderGeometry(0.75, 0.75, 0.7, 14);
-    wheelGeo.rotateZ(Math.PI / 2);
-    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
-    const wheelPos = [[-1.5, 0.75, 1.3], [1.5, 0.75, 1.3], [-1.6, 0.8, -1.2], [1.6, 0.8, -1.2]];
-    const wheels = wheelPos.map((p) => {
-      const w = new THREE.Mesh(wheelGeo, wheelMat);
+    // Travesaños de los ejes (metal)
+    const barGeo = new THREE.BoxGeometry(2.0, 0.16, 0.18);
+    const frontBar = new THREE.Mesh(barGeo, metalMat); frontBar.position.set(0, 0.42, 1.95); group.add(frontBar);
+    const rearBar = new THREE.Mesh(barGeo, metalMat); rearBar.position.set(0, 0.42, -1.95); group.add(rearBar);
+
+    // Arco de dirección delantero (tubo pintado, como en las fotos)
+    const archMat = frameMat;
+    const archSide = new THREE.BoxGeometry(0.12, 1.5, 0.12);
+    const archL = new THREE.Mesh(archSide, archMat); archL.position.set(-0.55, 1.2, 1.9); archL.rotation.x = 0.25; group.add(archL);
+    const archR = new THREE.Mesh(archSide, archMat); archR.position.set(0.55, 1.2, 1.9); archR.rotation.x = 0.25; group.add(archR);
+    const archTop = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.12, 0.12), archMat); archTop.position.set(0, 1.9, 2.3); group.add(archTop);
+
+    // Asiento (base + espaldar negro)
+    const seatBase = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.16, 1.2), seatMat); seatBase.position.set(0, 0.78, -0.4); group.add(seatBase);
+    const seatBack = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.3, 0.18), seatMat); seatBack.position.set(0, 1.45, -1.0); seatBack.rotation.x = -0.18; group.add(seatBack);
+
+    // Ruedas pequeñas de balinera (llanta + rodamiento dorado)
+    const tireGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.26, 16); tireGeo.rotateZ(Math.PI / 2);
+    const hubGeo = new THREE.CylinderGeometry(0.17, 0.17, 0.3, 10); hubGeo.rotateZ(Math.PI / 2);
+    const wheelPositions = [[-0.78, 0.4, 1.75], [0.78, 0.4, 1.75], [-0.82, 0.4, -1.75], [0.82, 0.4, -1.75]];
+    const wheels = wheelPositions.map((p) => {
+      const w = new THREE.Group();
+      w.add(new THREE.Mesh(tireGeo, tireMat));
+      w.add(new THREE.Mesh(hubGeo, hubMat));
       w.position.set(p[0], p[1], p[2]);
       group.add(w);
       return w;
     });
 
-    // Cara del conductor como billboard
+    // Conductor: torso con camisa del color del personaje
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.0, 0.6),
+      new THREE.MeshLambertMaterial({ color: frameColor }));
+    torso.position.set(0, 1.45, -0.45);
+    group.add(torso);
+
+    // Cara del personaje como billboard sobre el asiento
     const faceSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._faceTexture(character) }));
-    faceSprite.scale.set(2.6, 2.6, 1);
-    faceSprite.position.set(0, 2.6, -0.2);
+    faceSprite.scale.set(1.7, 1.7, 1);
+    faceSprite.position.set(0, 2.45, -0.45);
     group.add(faceSprite);
 
-    return { group, wheels, body };
-  }
-
-  _makeKartSprite(character) {
-    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._kartSpriteTexture(character), depthWrite: false }));
-    sprite.scale.set(5, 5, 1);
-    sprite.center.set(0.5, 0);
-    return sprite;
+    return { group, wheels, faceSprite };
   }
 
   // ---------------- Texturas procedurales ----------------
@@ -290,15 +419,51 @@ class Race {
 
   _grassTexture() {
     const t = this._canvasTexture((g, w, h) => {
-      g.fillStyle = "#3f9e3f"; g.fillRect(0, 0, w, h);
-      for (let i = 0; i < 900; i++) {
-        g.fillStyle = Math.random() > 0.5 ? "#37902f" : "#4bb04b";
-        g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+      const base = g.createLinearGradient(0, 0, w, h);
+      base.addColorStop(0, "#3f9e3f"); base.addColorStop(1, "#46ab46");
+      g.fillStyle = base; g.fillRect(0, 0, w, h);
+      // matas de pasto en varios tonos
+      const shades = ["#2f8a2f", "#37902f", "#4bb04b", "#58bf58", "#2a7f2a"];
+      for (let i = 0; i < 2600; i++) {
+        g.strokeStyle = shades[(Math.random() * shades.length) | 0];
+        g.lineWidth = 1;
+        const x = Math.random() * w, y = Math.random() * h;
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + (Math.random() - 0.5) * 3, y - 3 - Math.random() * 3); g.stroke();
       }
-    });
+    }, 256, 256);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(200, 200);
+    t.repeat.set(160, 160);
+    t.anisotropy = this.maxAniso;
     return t;
+  }
+
+  _woodTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.fillStyle = "#8a5a2b"; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 40; i++) {
+        g.strokeStyle = `rgba(90,55,25,${0.2 + Math.random() * 0.3})`;
+        g.lineWidth = 1 + Math.random() * 2;
+        g.beginPath();
+        const y = Math.random() * h;
+        g.moveTo(0, y);
+        g.bezierCurveTo(w * 0.3, y + 8, w * 0.6, y - 8, w, y + 4);
+        g.stroke();
+      }
+    }, 128, 128);
+  }
+
+  _foliageTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.fillStyle = "#2f8f36"; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 400; i++) {
+        const greens = ["#267a2d", "#3aa33f", "#1f6b26", "#45b84a"];
+        g.fillStyle = greens[(Math.random() * greens.length) | 0];
+        const r = 3 + Math.random() * 7;
+        g.beginPath();
+        g.arc(Math.random() * w, Math.random() * h, r, 0, Math.PI * 2);
+        g.fill();
+      }
+    }, 128, 128);
   }
 
   _roadTexture() {
@@ -526,12 +691,12 @@ class Race {
     if (right) steerInput += 1;
     this.lateral += steerInput * STEER * speedPct * dt;
 
-    // fuerza centrífuga hacia afuera según la curvatura
+    // fuerza centrífuga hacia afuera en las curvas (suave y escalada por dt,
+    // para que el volante siempre domine y no te empuje a un lado solo)
     const f0 = trackFrame(this.u);
     const f1 = trackFrame(this.u + 0.004);
-    const curl = f1.tangent.clone().sub(f0.tangent);
-    const curveAmt = curl.dot(f0.normal);
-    this.lateral += curveAmt * CENTRIFUGAL * speedPct;
+    const curveAmt = f1.tangent.clone().sub(f0.tangent).dot(f0.normal);
+    this.lateral += curveAmt * CENTRIFUGAL * speedPct * dt;
 
     this.lateral = Math.max(-ROAD_HALF - 6, Math.min(ROAD_HALF + 6, this.lateral));
     this.heading += ((steerInput * 0.35 * speedPct) - this.heading) * Math.min(1, dt * 8);
@@ -568,9 +733,9 @@ class Race {
     const pz = pf.pos.z + pf.normal.z * this.lateral;
     this.playerKart.group.position.set(px, 0, pz);
     const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
-    this.playerKart.group.rotation.y = yaw + Math.PI;
+    this.playerKart.group.rotation.y = yaw;
     this.playerKart.group.rotation.z = -this.heading;
-    for (const w of this.playerKart.wheels) w.rotation.x += this.speed * 0.02;
+    for (const w of this.playerKart.wheels) w.rotation.x += this.speed * 0.03;
     this.playerPos = pf;
     this.playerXZ = { x: px, z: pz };
 
@@ -579,7 +744,9 @@ class Race {
       const f = trackFrame(r.u);
       const x = f.pos.x + f.normal.x * r.lateral;
       const z = f.pos.z + f.normal.z * r.lateral;
-      r.sprite.position.set(x, 0, z);
+      r.kart.group.position.set(x, 0, z);
+      r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+      for (const w of r.kart.wheels) w.rotation.x += r.baseSpeed * 0.03;
       r.xz = { x, z };
     }
   }
