@@ -63,19 +63,15 @@ html, body {
   51%, 100% { opacity: 0; }
 }
 
-/* ---------- RETRO BG for menus (textura extraída del Player Select original) ---------- */
+/* ---------- Fondo de menús: valle de palmas con filtro verde ---------- */
 #screen-mode, #screen-select, #screen-worldintro {
-  background: #1f4d2b;
-}
-#screen-mode::before, #screen-select::before, #screen-worldintro::before {
-  content: "";
-  position: absolute;
-  inset: -20px;
-  background-image: url("assets/ui/select_bg_patch.png");
-  background-repeat: repeat;
-  background-size: 220px 580px;
-  filter: blur(2px) saturate(1.1);
-  z-index: -1;
+  background-color: #1f4d2b;
+  background-image:
+    linear-gradient(rgba(34, 120, 50, 0.5), rgba(22, 85, 38, 0.62)),
+    url("assets/ui/palmas_cocora.jpeg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
 }
 
 .retro-title {

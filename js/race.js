@@ -24,9 +24,14 @@ class Race {
     this.raceTime = 0;
     this.finished = false;
     this.started = false;
-    this.countdown = 3;
-    this.countdownTimer = 1;
     this.running = false;
+
+    // Máquina de la intro: toma frontal -> toma trasera -> semáforo -> carrera
+    this.phase = "introFront";
+    this.phaseTime = 0;
+    this.INTRO_FRONT = 2.0;
+    this.INTRO_BACK = 1.6;
+    this.LIGHT_STEP = 1.0;   // duración de cada luz del semáforo
 
     this.keys = {};
     this._onKeyDown = (e) => { this.keys[e.code] = true; };
@@ -155,11 +160,61 @@ class Race {
     // Línea de meta
     this._buildFinishLine();
 
+    // Semáforo de salida flotante
+    this._buildStartLights();
+
     // Árboles, arbustos y flores
     this._buildTrees();
 
     // Montañas de fondo, nubes y flores
     this._buildScenery();
+  }
+
+  _buildStartLights() {
+    const group = new THREE.Group();
+    // caja del semáforo flotante (sin poste, para no tapar la cámara)
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(2.6, 6.4, 1.2),
+      new THREE.MeshLambertMaterial({ color: 0x111111 })
+    );
+    housing.position.y = 10;
+    group.add(housing);
+
+    // tres luces (rojo, amarillo, verde)
+    const lightDefs = [
+      { on: 0xff2b2b, off: 0x4a0d0d, y: 11.8 },
+      { on: 0xffd21a, off: 0x4a3d0a, y: 10.0 },
+      { on: 0x27e23a, off: 0x0d4a16, y: 8.2 },
+    ];
+    this.lightBulbs = lightDefs.map((d) => {
+      const mat = new THREE.MeshLambertMaterial({ color: d.off, emissive: 0x000000 });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.85, 16, 16), mat);
+      bulb.position.set(0, d.y, 0.68);
+      group.add(bulb);
+      return { mat, on: d.on, off: d.off };
+    });
+
+    // Flotando sobre la pista, bastante adelante de la meta
+    const f = trackFrame(26 / TRACK_LENGTH);
+    group.position.set(f.pos.x, 0, f.pos.z);
+    group.visible = false;
+    this.scene.add(group);
+    this.startLights = group;
+  }
+
+  // level: 0 nada, 1 rojo, 2 rojo+amarillo, 3 verde
+  _setStartLights(level) {
+    if (!this.lightBulbs) return;
+    const states = [
+      [false, false, false],
+      [true, false, false],
+      [true, true, false],
+      [false, false, true],
+    ][level];
+    this.lightBulbs.forEach((b, i) => {
+      if (states[i]) { b.mat.color.setHex(b.on); b.mat.emissive.setHex(b.on); }
+      else { b.mat.color.setHex(b.off); b.mat.emissive.setHex(0x000000); }
+    });
   }
 
   _mesh(pos, uv, idx, material, yOffset = 0) {
@@ -392,19 +447,52 @@ class Race {
       return w;
     });
 
-    // Conductor: torso con camisa del color del personaje
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.0, 0.6),
-      new THREE.MeshLambertMaterial({ color: frameColor }));
-    torso.position.set(0, 1.45, -0.45);
+    // ---- Conductor con cuerpo 3D ----
+    const shirtMat = new THREE.MeshLambertMaterial({ color: frameColor });
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0x1e1e1e }); // manos/cuello oscuros neutros
+    const hairMat = new THREE.MeshLambertMaterial({ color: 0x241a12 }); // atrás/arriba de la cabeza
+
+    // torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.6), shirtMat);
+    torso.position.set(0, 1.5, -0.45);
     group.add(torso);
 
-    // Cara del personaje como billboard sobre el asiento
-    const faceSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this._faceTexture(character) }));
-    faceSprite.scale.set(1.7, 1.7, 1);
-    faceSprite.position.set(0, 2.45, -0.45);
-    group.add(faceSprite);
+    // brazos inclinados al frente (como sujetando la dirección)
+    const armGeo = new THREE.BoxGeometry(0.24, 0.9, 0.24);
+    const armL = new THREE.Mesh(armGeo, shirtMat);
+    armL.position.set(-0.58, 1.5, -0.15); armL.rotation.x = 0.9; group.add(armL);
+    const armR = new THREE.Mesh(armGeo, shirtMat);
+    armR.position.set(0.58, 1.5, -0.15); armR.rotation.x = 0.9; group.add(armR);
 
-    return { group, wheels, faceSprite };
+    // cabeza: la FOTO va solo en la cara frontal (+Z); atrás se ve la nuca
+    const faceMat = new THREE.MeshLambertMaterial({ map: this._headFaceTexture(character) });
+    const headMats = [skinMat, skinMat, hairMat, skinMat, faceMat, hairMat]; // +X,-X,+Y,-Y,+Z,-Z
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.95, 0.72), headMats);
+    head.position.set(0, 2.35, -0.42);
+    group.add(head);
+
+    return { group, wheels, head };
+  }
+
+  // Textura de la cara que rellena la cara frontal de la cabeza
+  _headFaceTexture(character) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 256;
+    const g = c.getContext("2d");
+    g.fillStyle = "#caa079"; g.fillRect(0, 0, 256, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.maxAniso;
+    const img = new Image();
+    img.onload = () => {
+      // "cover": rellena 256x256 centrando la cara
+      const s = Math.max(256 / img.width, 256 / img.height);
+      const dw = img.width * s, dh = img.height * s;
+      g.drawImage(img, (256 - dw) / 2, (256 - dh) / 2, dw, dh);
+      tex.needsUpdate = true;
+    };
+    img.src = character.photo;
+    return tex;
   }
 
   // ---------------- Texturas procedurales ----------------
@@ -611,9 +699,15 @@ class Race {
     this.resize();
     this.running = true;
     this.lastTs = performance.now();
-    this.hud.message.textContent = "3";
+    this.hud.message.textContent = "";
+    this.phase = "introFront";
+    this.phaseTime = 0;
     this._placeRacers();
-    this._updateCamera(1);
+    // inicializa la cámara en la toma frontal para evitar un salto en el 1er frame
+    const f = this.playerPos;
+    const kx = this.playerKart.group.position.x, kz = this.playerKart.group.position.z;
+    this.camPos.set(kx - f.tangent.x * 11, 6, kz - f.tangent.z * 11);
+    this.camLook.set(kx + f.tangent.x * 14, 2.2, kz + f.tangent.z * 14);
     requestAnimationFrame(this._loop);
   }
 
@@ -642,21 +736,12 @@ class Race {
   }
 
   update(dt) {
-    if (!this.started) {
-      this.countdownTimer -= dt;
-      if (this.countdownTimer <= 0) {
-        this.countdown -= 1;
-        this.countdownTimer += 1;
-        if (this.countdown > 0) this.hud.message.textContent = String(this.countdown);
-        else {
-          this.hud.message.textContent = "¡YA!";
-          this.started = true;
-          setTimeout(() => { if (!this.finished) this.hud.message.textContent = ""; }, 600);
-        }
-      }
-      this._updateRivals(dt, 0.0);
+    this.phaseTime += dt;
+
+    if (this.phase !== "racing" && this.phase !== "finished") {
+      this._updateIntro(dt);
       this._placeRacers();
-      this._updateCamera(0.1);
+      this._updateHUD();
       return;
     }
 
@@ -668,6 +753,66 @@ class Race {
     this._placeRacers();
     this._updateCamera(0.14);
     this._updateHUD();
+  }
+
+  _updateIntro(dt) {
+    this._placeRacers();            // karts quietos en la parrilla
+    const f = this.playerPos;
+    const kx = this.playerKart.group.position.x;
+    const kz = this.playerKart.group.position.z;
+
+    if (this.phase === "introFront") {
+      // TOMA DE FRENTE: cámara delante del kart, mirándolo, con paneo lento
+      const t = this.phaseTime / this.INTRO_FRONT;
+      const ang = -0.9 + t * 1.8;   // orbita suave por el frente
+      const dist = 12;
+      this.camera.position.set(
+        kx + f.tangent.x * dist + f.normal.x * Math.sin(ang) * 6,
+        3.4,
+        kz + f.tangent.z * dist + f.normal.z * Math.sin(ang) * 6
+      );
+      this.camera.lookAt(kx, 2.3, kz);
+      this.startLights.visible = false;
+      this.hud.message.textContent = "";
+      if (this.phaseTime >= this.INTRO_FRONT) { this.phase = "introBack"; this.phaseTime = 0; }
+
+    } else if (this.phase === "introBack") {
+      // TOMA DE ATRÁS: cámara baja detrás que sube a la posición de juego
+      const t = Math.min(1, this.phaseTime / this.INTRO_BACK);
+      const back = 7 + t * 4, height = 2 + t * 4;
+      this.camera.position.set(kx - f.tangent.x * back, height, kz - f.tangent.z * back);
+      this.camera.lookAt(kx + f.tangent.x * 6, 2.2, kz + f.tangent.z * 6);
+      this.camPos.copy(this.camera.position);
+      this.camLook.set(kx + f.tangent.x * 14, 2.2, kz + f.tangent.z * 14);
+      if (this.phaseTime >= this.INTRO_BACK) {
+        this.phase = "lights"; this.phaseTime = 0; this.lightLevel = 0;
+        this.startLights.visible = true;
+      }
+
+    } else if (this.phase === "lights") {
+      // SEMÁFORO flotante: rojo -> amarillo -> verde
+      this._updateCamera(0.14);     // ya en posición de juego
+      this._billboardLights();
+      const step = Math.floor(this.phaseTime / this.LIGHT_STEP);
+      if (step === 0) this._setStartLights(1);        // rojo
+      else if (step === 1) this._setStartLights(2);   // rojo + amarillo
+      else {
+        this._setStartLights(3);                       // verde -> ¡arranca!
+        this.phase = "racing";
+        this.started = true;
+        this.hud.message.textContent = "¡YA!";
+        setTimeout(() => { if (!this.finished) this.hud.message.textContent = ""; }, 700);
+        setTimeout(() => { if (this.startLights) this.startLights.visible = false; }, 500);
+      }
+    }
+  }
+
+  _billboardLights() {
+    if (!this.startLights) return;
+    this.startLights.rotation.y = Math.atan2(
+      this.camera.position.x - this.startLights.position.x,
+      this.camera.position.z - this.startLights.position.z
+    );
   }
 
   _updatePlayer(dt) {

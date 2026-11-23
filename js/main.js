@@ -14,6 +14,18 @@ let charIndex = 0;
 let selectedCharacter = null;
 let currentRace = null;
 
+// ---------- MÚSICA DE FONDO (Octavio Mesa) ----------
+const bgMusic = new Audio(encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"));
+bgMusic.loop = true;
+bgMusic.volume = 0.5;
+let musicStarted = false;
+function startMusic() {
+  if (musicStarted) return;
+  musicStarted = true;
+  // los navegadores exigen un gesto del usuario; se llama en la 1ª tecla
+  bgMusic.play().catch(() => { musicStarted = false; });
+}
+
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
   screens[name].classList.add("active");
@@ -72,6 +84,7 @@ function startRace() {
 
 // ---------- INPUT GLOBAL ----------
 window.addEventListener("keydown", (e) => {
+  startMusic(); // arranca la música de fondo con la primera tecla
   switch (state) {
     case "title":
       if (e.code === "Enter" || e.code === "Space") {
