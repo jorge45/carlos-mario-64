@@ -43,40 +43,39 @@ function toggleMusic() {
 musicBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMusic(); });
 updateMusicBtn();
 
-// ---------- SONIDO DE CHOQUE (Web Audio, generado al vuelo) ----------
+// ---------- SONIDO DE CHOQUE (golpe de machete, cargado por Web Audio) ----------
 let sfxCtx = null;
+let bumpBuffer = null;        // sonido decodificado del choque
+let lastBump = 0;             // antirrebote entre golpes muy seguidos
+
 function ensureSfx() {
   if (!sfxCtx) {
     try { sfxCtx = new (window.AudioContext || window.webkitAudioContext)(); }
     catch (e) { return null; }
+    // carga y decodifica el mp3 del golpe una sola vez
+    fetch("sonidos/golpe_choque.mp3")
+      .then((r) => r.arrayBuffer())
+      .then((ab) => sfxCtx.decodeAudioData(ab, (b) => { bumpBuffer = b; }))
+      .catch(() => {});
   }
   if (sfxCtx.state === "suspended") sfxCtx.resume();
   return sfxCtx;
 }
+
 function playBump() {
   const ctx = ensureSfx();
   if (!ctx) return;
-  const t = ctx.currentTime;
-  // golpe grave corto ("pum")
-  const osc = ctx.createOscillator();
-  const g = ctx.createGain();
-  osc.type = "sine";
-  osc.frequency.setValueAtTime(170, t);
-  osc.frequency.exponentialRampToValueAtTime(55, t + 0.12);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(0.45, t + 0.01);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
-  osc.connect(g).connect(ctx.destination);
-  osc.start(t); osc.stop(t + 0.2);
-  // golpe seco (ruido) para el "clack"
-  const len = Math.floor(ctx.sampleRate * 0.08);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-  const ns = ctx.createBufferSource(); ns.buffer = buf;
-  const ng = ctx.createGain();
-  ng.gain.setValueAtTime(0.22, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
-  ns.connect(ng).connect(ctx.destination); ns.start(t);
+  const now = performance.now();
+  if (now - lastBump < 60) return;   // evita solapes molestos
+  lastBump = now;
+  if (bumpBuffer) {
+    const src = ctx.createBufferSource();
+    src.buffer = bumpBuffer;
+    const g = ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(g).connect(ctx.destination);
+    src.start();
+  }
 }
 window.playBump = playBump;
 
