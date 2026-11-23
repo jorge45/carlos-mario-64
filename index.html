@@ -19,7 +19,7 @@
 
     <!-- MODE SELECT SCREEN -->
     <section id="screen-mode" class="screen">
-      <h1 class="retro-title">MODE SELECT</h1>
+      <h1 class="retro-title"><span class="title-text">MODE SELECT</span></h1>
       <div class="mode-grid">
         <div class="mode-box" data-mode="1">
           <div class="mode-icon">1</div>
@@ -36,7 +36,7 @@
 
     <!-- CHARACTER SELECT SCREEN -->
     <section id="screen-select" class="screen">
-      <h1 class="retro-title player-select-title">PLAYER SELECT</h1>
+      <h1 class="retro-title player-select-title"><span class="title-text">PLAYER SELECT</span></h1>
       <div id="char-grid" class="char-grid"></div>
       <div class="selected-panel">
         <div id="selected-face" class="selected-face"></div>
@@ -47,7 +47,7 @@
 
     <!-- WORLD INTRO -->
     <section id="screen-worldintro" class="screen">
-      <h1 class="retro-title">MUNDO 1</h1>
+      <h1 class="retro-title"><span class="title-text">MUNDO 1</span></h1>
       <h2 class="world-name">CIRCUITO CARLOS MARIO</h2>
       <div id="worldintro-face" class="selected-face big"></div>
       <div class="hint">Cargando carrera… pulsa ENTER</div>
@@ -56,10 +56,10 @@
     <!-- RACE SCREEN -->
     <section id="screen-race" class="screen">
       <canvas id="race-canvas"></canvas>
-      <div id="hud">
-        <div id="hud-lap">VUELTA 1/3</div>
-        <div id="hud-time">00:00.0</div>
-      </div>
+      <div id="hud-top-bar"></div>
+      <div id="hud-lap">VUELTA 1/3</div>
+      <div id="hud-time">TIME 00:00.0</div>
+      <div id="hud-pos">POS 1/8</div>
       <div id="race-message"></div>
     </section>
 
