@@ -1,0 +1,127 @@
+// Máquina de estados: Title -> Mode Select -> Character Select -> World Intro -> Race
+
+const screens = {
+  title: document.getElementById("screen-title"),
+  mode: document.getElementById("screen-mode"),
+  select: document.getElementById("screen-select"),
+  worldintro: document.getElementById("screen-worldintro"),
+  race: document.getElementById("screen-race"),
+};
+
+let state = "title";
+let modeIndex = 0; // 0 = 1 jugador, 1 = 2 jugadores (deshabilitado)
+let charIndex = 0;
+let selectedCharacter = null;
+let currentRace = null;
+
+function showScreen(name) {
+  Object.values(screens).forEach((s) => s.classList.remove("active"));
+  screens[name].classList.add("active");
+  state = name;
+}
+
+// ---------- MODE SELECT ----------
+function renderModeSelect() {
+  document.querySelectorAll(".mode-box").forEach((box, i) => {
+    box.classList.toggle("selected", i === modeIndex);
+  });
+}
+
+// ---------- CHARACTER SELECT ----------
+const charGrid = document.getElementById("char-grid");
+CHARACTERS.forEach((c, i) => {
+  const box = document.createElement("div");
+  box.className = "char-box";
+  box.dataset.index = i;
+  box.innerHTML = `
+    <div class="player-badge">1</div>
+    <img class="char-photo" src="${c.photo}" alt="${c.name}" />
+    <div class="char-name">${c.name}</div>
+  `;
+  box.addEventListener("click", () => {
+    charIndex = i;
+    renderCharSelect();
+  });
+  box.addEventListener("dblclick", () => confirmCharacter());
+  charGrid.appendChild(box);
+});
+
+function renderCharSelect() {
+  const boxes = charGrid.querySelectorAll(".char-box");
+  boxes.forEach((box, i) => box.classList.toggle("selected", i === charIndex));
+  const c = CHARACTERS[charIndex];
+  document.getElementById("selected-face").style.backgroundImage = `url(${c.photo})`;
+  document.getElementById("selected-name").textContent = c.name;
+}
+
+function confirmCharacter() {
+  selectedCharacter = CHARACTERS[charIndex];
+  document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
+  showScreen("worldintro");
+}
+
+// ---------- RACE ----------
+function startRace() {
+  showScreen("race");
+  document.getElementById("race-message").textContent = "";
+  const canvas = document.getElementById("race-canvas");
+  if (currentRace) currentRace.stop();
+  currentRace = new Race(canvas, selectedCharacter);
+  currentRace.start();
+}
+
+// ---------- INPUT GLOBAL ----------
+window.addEventListener("keydown", (e) => {
+  switch (state) {
+    case "title":
+      if (e.code === "Enter" || e.code === "Space") {
+        modeIndex = 0;
+        renderModeSelect();
+        showScreen("mode");
+      }
+      break;
+
+    case "mode":
+      if (e.code === "ArrowLeft") { modeIndex = 0; renderModeSelect(); }
+      if (e.code === "ArrowRight") { modeIndex = 1; renderModeSelect(); }
+      if (e.code === "Enter") {
+        if (modeIndex === 0) {
+          charIndex = 0;
+          renderCharSelect();
+          showScreen("select");
+        }
+        // modo 2 jugadores: deshabilitado por ahora
+      }
+      if (e.code === "Escape") showScreen("title");
+      break;
+
+    case "select": {
+      const cols = 4;
+      if (e.code === "ArrowRight") charIndex = Math.min(CHARACTERS.length - 1, charIndex + 1);
+      if (e.code === "ArrowLeft") charIndex = Math.max(0, charIndex - 1);
+      if (e.code === "ArrowDown") charIndex = Math.min(CHARACTERS.length - 1, charIndex + cols);
+      if (e.code === "ArrowUp") charIndex = Math.max(0, charIndex - cols);
+      renderCharSelect();
+      if (e.code === "Enter") confirmCharacter();
+      if (e.code === "Escape") showScreen("mode");
+      break;
+    }
+
+    case "worldintro":
+      if (e.code === "Enter") startRace();
+      if (e.code === "Escape") showScreen("select");
+      break;
+
+    case "race":
+      if (e.code === "Escape") {
+        if (currentRace) currentRace.stop();
+        showScreen("worldintro");
+      }
+      break;
+  }
+});
+
+// Inicializa
+renderModeSelect();
+renderCharSelect();
+showScreen("title");

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Carlos Mario 64</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="app">
+
+    <!-- TITLE SCREEN -->
+    <section id="screen-title" class="screen active">
+      <img class="title-bg" src="assets/ui/portada.jpeg" alt="Carlos Mario 64" />
+      <div class="title-overlay">
+        <div class="press-start">ENTER</div>
+      </div>
+    </section>
+
+    <!-- MODE SELECT SCREEN -->
+    <section id="screen-mode" class="screen">
+      <h1 class="retro-title">MODE SELECT</h1>
+      <div class="mode-grid">
+        <div class="mode-box" data-mode="1">
+          <div class="mode-icon">1</div>
+          <div class="mode-label">1 JUGADOR</div>
+        </div>
+        <div class="mode-box disabled" data-mode="2">
+          <div class="mode-icon">2</div>
+          <div class="mode-label">2 JUGADORES</div>
+          <div class="mode-soon">PRÓXIMAMENTE</div>
+        </div>
+      </div>
+      <div class="hint">↑ ↓ ← → para moverte · ENTER para elegir · ESC para volver</div>
+    </section>
+
+    <!-- CHARACTER SELECT SCREEN -->
+    <section id="screen-select" class="screen">
+      <h1 class="retro-title player-select-title">PLAYER SELECT</h1>
+      <div id="char-grid" class="char-grid"></div>
+      <div class="selected-panel">
+        <div id="selected-face" class="selected-face"></div>
+        <div id="selected-name" class="selected-name">—</div>
+      </div>
+      <div class="hint">↑ ↓ ← → para moverte · ENTER para confirmar · ESC para volver</div>
+    </section>
+
+    <!-- WORLD INTRO -->
+    <section id="screen-worldintro" class="screen">
+      <h1 class="retro-title">MUNDO 1</h1>
+      <h2 class="world-name">CIRCUITO CARLOS MARIO</h2>
+      <div id="worldintro-face" class="selected-face big"></div>
+      <div class="hint">Cargando carrera… pulsa ENTER</div>
+    </section>
+
+    <!-- RACE SCREEN -->
+    <section id="screen-race" class="screen">
+      <canvas id="race-canvas"></canvas>
+      <div id="hud">
+        <div id="hud-lap">VUELTA 1/3</div>
+        <div id="hud-time">00:00.0</div>
+      </div>
+      <div id="race-message"></div>
+    </section>
+
+  </div>
+
+  <script src="js/data.js"></script>
+  <script src="js/track.js"></script>
+  <script src="js/race.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
