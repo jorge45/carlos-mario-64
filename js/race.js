@@ -389,7 +389,7 @@ class Race {
         lateral: col === 0 ? -5 : 5,
         laps: 0,
         speed: 0,
-        skill: 0.96 + Math.random() * 0.04,   // casi iguales (competencia justa)
+        skill: 1.0 + Math.random() * 0.06,    // igual o un pelín más rápidos (reto justo)
         phase: Math.random() * Math.PI * 2,
         wobble: Math.random() * Math.PI * 2,
         bumpTimer: 0,
@@ -785,12 +785,12 @@ class Race {
     this._updateRivals(dt);
     this._placeRacers();
     this._handleCollisions();
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.4);
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 3);
     this._updateCamera(0.14);
     this._updateHUD();
   }
 
-  // Colisiones arcade: los carros se golpean, se separan y se frenan
+  // Colisiones arcade: "pum" al golpear (un solo impulso), se separan y frenan
   _handleCollisions() {
     const R = 3.2;            // radio de choque entre carros
     const p = this.playerXZ;
@@ -802,16 +802,22 @@ class Race {
       if (d > 0.001 && d < R) {
         const overlap = R - d;
         const dir = Math.sign(this.lateral - r.lateral) || (Math.random() < 0.5 ? -1 : 1);
-        this.lateral += dir * overlap * 0.5;
+        this.lateral += dir * overlap * 0.5;   // separación (cada frame)
         r.lateral -= dir * overlap * 0.5;
-        this.speed *= 0.72;        // el golpe te frena
-        r.speed *= 0.8;
-        r.bumpTimer = 0.35;
-        this.shake = Math.min(0.5, this.shake + 0.35);
+        if (!r.hitPlayer) {                      // solo en el instante del golpe
+          this.speed *= 0.82;
+          r.speed *= 0.86;
+          r.bumpTimer = 0.3;
+          this.shake = 0.12;                     // vibración sutil, un toque
+          if (window.playBump) window.playBump();
+        }
+        r.hitPlayer = true;
+      } else {
+        r.hitPlayer = false;
       }
     }
 
-    // rivales entre sí (separación lateral + freno leve)
+    // rivales entre sí (solo separación + freno muy leve, sin sonido)
     for (let i = 0; i < this.rivals.length; i++) {
       for (let j = i + 1; j < this.rivals.length; j++) {
         const a = this.rivals[i], b = this.rivals[j];
@@ -823,7 +829,6 @@ class Race {
           const dir = Math.sign(a.lateral - b.lateral) || (i % 2 ? 1 : -1);
           a.lateral += dir * overlap * 0.5;
           b.lateral -= dir * overlap * 0.5;
-          a.speed *= 0.9; b.speed *= 0.9;
         }
       }
     }
@@ -938,7 +943,7 @@ class Race {
       const f0 = trackFrame(r.u);
       const f1 = trackFrame(r.u + 0.004);
       const curve = Math.abs(f1.tangent.clone().sub(f0.tangent).dot(f0.normal));
-      const curveSlow = Math.max(0.6, 1 - curve * 14);
+      const curveSlow = Math.max(0.86, 1 - curve * 6); // casi no frenan en curva
       let target = MAX_SPEED * r.skill * curveSlow;
       if (r.bumpTimer > 0) { r.bumpTimer -= dt; target *= 0.45; }
 
@@ -1002,8 +1007,8 @@ class Race {
     this.camLook.lerp(targetLook, lerp);
     this.camera.position.copy(this.camPos);
     if (this.shake > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * 3;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 3;
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 1.6;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 1.6;
     }
     this.camera.lookAt(this.camLook);
   }

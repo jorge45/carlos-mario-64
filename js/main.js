@@ -19,6 +19,7 @@ const bgMusic = new Audio(encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA
 bgMusic.loop = true;
 bgMusic.volume = 0.5;
 let musicStarted = false;
+let userPausedMusic = false; // true si el jugador la pausó a propósito
 const musicBtn = document.getElementById("music-toggle");
 
 function updateMusicBtn() {
@@ -27,19 +28,62 @@ function updateMusicBtn() {
   musicBtn.classList.toggle("muted", off);
 }
 function startMusic() {
-  if (musicStarted) return;
+  ensureSfx();
+  if (musicStarted || userPausedMusic) return;
   musicStarted = true;
-  // los navegadores exigen un gesto del usuario; se llama en la 1ª tecla
+  // se intenta en cuanto carga; si el navegador lo bloquea, se reintenta
+  // con la primera interacción del usuario (tecla/clic/toque)
   bgMusic.play().then(updateMusicBtn).catch(() => { musicStarted = false; });
 }
 function toggleMusic() {
-  if (!musicStarted) { startMusic(); return; }
-  if (bgMusic.paused) bgMusic.play().catch(() => {});
-  else bgMusic.pause();
+  if (bgMusic.paused) { userPausedMusic = false; musicStarted = true; bgMusic.play().catch(() => {}); }
+  else { userPausedMusic = true; bgMusic.pause(); }
   updateMusicBtn();
 }
 musicBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMusic(); });
 updateMusicBtn();
+
+// ---------- SONIDO DE CHOQUE (Web Audio, generado al vuelo) ----------
+let sfxCtx = null;
+function ensureSfx() {
+  if (!sfxCtx) {
+    try { sfxCtx = new (window.AudioContext || window.webkitAudioContext)(); }
+    catch (e) { return null; }
+  }
+  if (sfxCtx.state === "suspended") sfxCtx.resume();
+  return sfxCtx;
+}
+function playBump() {
+  const ctx = ensureSfx();
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  // golpe grave corto ("pum")
+  const osc = ctx.createOscillator();
+  const g = ctx.createGain();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(170, t);
+  osc.frequency.exponentialRampToValueAtTime(55, t + 0.12);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.45, t + 0.01);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+  osc.connect(g).connect(ctx.destination);
+  osc.start(t); osc.stop(t + 0.2);
+  // golpe seco (ruido) para el "clack"
+  const len = Math.floor(ctx.sampleRate * 0.08);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+  const ns = ctx.createBufferSource(); ns.buffer = buf;
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(0.22, t); ng.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
+  ns.connect(ng).connect(ctx.destination); ns.start(t);
+}
+window.playBump = playBump;
+
+// intento inmediato + reintento en la primera interacción (política de autoplay)
+startMusic();
+["pointerdown", "keydown", "touchstart"].forEach((ev) =>
+  window.addEventListener(ev, startMusic));
 
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
