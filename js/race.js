@@ -25,6 +25,7 @@ class Race {
     this.finished = false;
     this.started = false;
     this.running = false;
+    this.shake = 0;
 
     // Máquina de la intro: toma frontal -> toma trasera -> semáforo -> carrera
     this.phase = "introFront";
@@ -386,10 +387,12 @@ class Race {
         kart,
         u: (-(row + 1) * 8) / TRACK_LENGTH,   // detrás de la línea
         lateral: col === 0 ? -5 : 5,
-        lap: 1,
         laps: 0,
-        baseSpeed: MAX_SPEED * (0.62 + Math.random() * 0.12),
+        speed: 0,
+        skill: 0.96 + Math.random() * 0.04,   // casi iguales (competencia justa)
+        phase: Math.random() * Math.PI * 2,
         wobble: Math.random() * Math.PI * 2,
+        bumpTimer: 0,
       };
     });
 
@@ -447,28 +450,58 @@ class Race {
       return w;
     });
 
-    // ---- Conductor con cuerpo 3D ----
+    // ---- Conductor: persona 3D sentada manejando ----
     const shirtMat = new THREE.MeshLambertMaterial({ color: frameColor });
-    const skinMat = new THREE.MeshLambertMaterial({ color: 0x1e1e1e }); // manos/cuello oscuros neutros
-    const hairMat = new THREE.MeshLambertMaterial({ color: 0x241a12 }); // atrás/arriba de la cabeza
+    const gloveMat = new THREE.MeshLambertMaterial({ color: 0xf5f5f5 }); // guantes claros
+    const pantsMat = new THREE.MeshLambertMaterial({ color: 0x27384f });
+    const shoeMat = new THREE.MeshLambertMaterial({ color: 0x161616 });
+    const hairMat = new THREE.MeshLambertMaterial({ color: 0x241a12 });
+    const neckMat = new THREE.MeshLambertMaterial({ color: 0xc69b72 });
 
     // torso
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.95, 1.05, 0.6), shirtMat);
-    torso.position.set(0, 1.5, -0.45);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.92, 1.05, 0.56), shirtMat);
+    torso.position.set(0, 1.5, -0.4);
     group.add(torso);
 
-    // brazos inclinados al frente (como sujetando la dirección)
-    const armGeo = new THREE.BoxGeometry(0.24, 0.9, 0.24);
-    const armL = new THREE.Mesh(armGeo, shirtMat);
-    armL.position.set(-0.58, 1.5, -0.15); armL.rotation.x = 0.9; group.add(armL);
-    const armR = new THREE.Mesh(armGeo, shirtMat);
-    armR.position.set(0.58, 1.5, -0.15); armR.rotation.x = 0.9; group.add(armR);
+    // hombros + brazos que van hacia el volante
+    const upperArmGeo = new THREE.BoxGeometry(0.22, 0.8, 0.22);
+    const armL = new THREE.Mesh(upperArmGeo, shirtMat);
+    armL.position.set(-0.5, 1.55, -0.1); armL.rotation.x = 1.0; group.add(armL);
+    const armR = new THREE.Mesh(upperArmGeo, shirtMat);
+    armR.position.set(0.5, 1.55, -0.1); armR.rotation.x = 1.0; group.add(armR);
 
-    // cabeza: la FOTO va solo en la cara frontal (+Z); atrás se ve la nuca
+    // volante que sujeta el conductor
+    const wheel = new THREE.Mesh(
+      new THREE.TorusGeometry(0.42, 0.08, 8, 20),
+      new THREE.MeshLambertMaterial({ color: 0x1a1a1a })
+    );
+    wheel.position.set(0, 1.18, 0.55);
+    wheel.rotation.x = 1.15;
+    group.add(wheel);
+
+    // manos (guantes) sobre el volante
+    const handGeo = new THREE.BoxGeometry(0.22, 0.2, 0.22);
+    const handL = new THREE.Mesh(handGeo, gloveMat); handL.position.set(-0.34, 1.28, 0.56); group.add(handL);
+    const handR = new THREE.Mesh(handGeo, gloveMat); handR.position.set(0.34, 1.28, 0.56); group.add(handR);
+
+    // piernas hacia adelante + zapatos
+    const legGeo = new THREE.BoxGeometry(0.26, 0.26, 1.25);
+    const legL = new THREE.Mesh(legGeo, pantsMat); legL.position.set(-0.26, 0.95, 0.35); legL.rotation.x = 0.1; group.add(legL);
+    const legR = new THREE.Mesh(legGeo, pantsMat); legR.position.set(0.26, 0.95, 0.35); legR.rotation.x = 0.1; group.add(legR);
+    const shoeGeo = new THREE.BoxGeometry(0.3, 0.26, 0.42);
+    const shoeL = new THREE.Mesh(shoeGeo, shoeMat); shoeL.position.set(-0.26, 0.82, 1.05); group.add(shoeL);
+    const shoeR = new THREE.Mesh(shoeGeo, shoeMat); shoeR.position.set(0.26, 0.82, 1.05); group.add(shoeR);
+
+    // cuello
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.25, 0.3), neckMat);
+    neck.position.set(0, 2.0, -0.4);
+    group.add(neck);
+
+    // cabeza: la FOTO va solo en la cara frontal (+Z); de lado/atrás, pelo
     const faceMat = new THREE.MeshLambertMaterial({ map: this._headFaceTexture(character) });
-    const headMats = [skinMat, skinMat, hairMat, skinMat, faceMat, hairMat]; // +X,-X,+Y,-Y,+Z,-Z
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.95, 0.72), headMats);
-    head.position.set(0, 2.35, -0.42);
+    const headMats = [hairMat, hairMat, hairMat, neckMat, faceMat, hairMat]; // +X,-X,+Y,-Y,+Z,-Z
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.92, 0.7), headMats);
+    head.position.set(0, 2.32, -0.38);
     group.add(head);
 
     return { group, wheels, head };
@@ -749,10 +782,51 @@ class Race {
       this.raceTime += dt;
       this._updatePlayer(dt);
     }
-    this._updateRivals(dt, 1);
+    this._updateRivals(dt);
     this._placeRacers();
+    this._handleCollisions();
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.4);
     this._updateCamera(0.14);
     this._updateHUD();
+  }
+
+  // Colisiones arcade: los carros se golpean, se separan y se frenan
+  _handleCollisions() {
+    const R = 3.2;            // radio de choque entre carros
+    const p = this.playerXZ;
+
+    // jugador vs rivales
+    for (const r of this.rivals) {
+      const dx = r.xz.x - p.x, dz = r.xz.z - p.z;
+      const d = Math.hypot(dx, dz);
+      if (d > 0.001 && d < R) {
+        const overlap = R - d;
+        const dir = Math.sign(this.lateral - r.lateral) || (Math.random() < 0.5 ? -1 : 1);
+        this.lateral += dir * overlap * 0.5;
+        r.lateral -= dir * overlap * 0.5;
+        this.speed *= 0.72;        // el golpe te frena
+        r.speed *= 0.8;
+        r.bumpTimer = 0.35;
+        this.shake = Math.min(0.5, this.shake + 0.35);
+      }
+    }
+
+    // rivales entre sí (separación lateral + freno leve)
+    for (let i = 0; i < this.rivals.length; i++) {
+      for (let j = i + 1; j < this.rivals.length; j++) {
+        const a = this.rivals[i], b = this.rivals[j];
+        if (!a.xz || !b.xz) continue;
+        const dx = b.xz.x - a.xz.x, dz = b.xz.z - a.xz.z;
+        const d = Math.hypot(dx, dz);
+        if (d > 0.001 && d < R) {
+          const overlap = R - d;
+          const dir = Math.sign(a.lateral - b.lateral) || (i % 2 ? 1 : -1);
+          a.lateral += dir * overlap * 0.5;
+          b.lateral -= dir * overlap * 0.5;
+          a.speed *= 0.9; b.speed *= 0.9;
+        }
+      }
+    }
   }
 
   _updateIntro(dt) {
@@ -858,14 +932,27 @@ class Race {
     }
   }
 
-  _updateRivals(dt, mul) {
+  _updateRivals(dt) {
     for (const r of this.rivals) {
-      r.wobble += dt * 1.5;
-      const spd = r.baseSpeed * mul;
-      r.lateral += Math.sin(r.wobble) * 2 * dt;
+      // velocidad objetivo = igual tope que el jugador, pero frenando en curvas
+      const f0 = trackFrame(r.u);
+      const f1 = trackFrame(r.u + 0.004);
+      const curve = Math.abs(f1.tangent.clone().sub(f0.tangent).dot(f0.normal));
+      const curveSlow = Math.max(0.6, 1 - curve * 14);
+      let target = MAX_SPEED * r.skill * curveSlow;
+      if (r.bumpTimer > 0) { r.bumpTimer -= dt; target *= 0.45; }
+
+      // acelera/frena hacia el objetivo (misma dinámica que el jugador)
+      if (r.speed < target) r.speed = Math.min(target, r.speed + ACCEL * dt);
+      else r.speed = Math.max(target, r.speed - BRAKE * 0.6 * dt);
+
+      // IA de línea: busca una trazada suave con leve vaivén
+      r.wobble += dt * 0.7;
+      const targetLat = Math.sin(r.wobble + r.phase) * 4.5;
+      r.lateral += (targetLat - r.lateral) * Math.min(1, dt * 1.8);
       r.lateral = Math.max(-ROAD_HALF + 2, Math.min(ROAD_HALF - 2, r.lateral));
-      const prevU = r.u;
-      r.u += (spd * dt) / TRACK_LENGTH;
+
+      r.u += (r.speed * dt) / TRACK_LENGTH;
       if (r.u >= 1) { r.u -= 1; r.laps += 1; }
       r.progress = r.laps + r.u;
     }
@@ -891,7 +978,7 @@ class Race {
       const z = f.pos.z + f.normal.z * r.lateral;
       r.kart.group.position.set(x, 0, z);
       r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
-      for (const w of r.kart.wheels) w.rotation.x += r.baseSpeed * 0.03;
+      for (const w of r.kart.wheels) w.rotation.x += r.speed * 0.03;
       r.xz = { x, z };
     }
   }
@@ -914,6 +1001,10 @@ class Race {
     this.camPos.lerp(targetPos, lerp);
     this.camLook.lerp(targetLook, lerp);
     this.camera.position.copy(this.camPos);
+    if (this.shake > 0) {
+      this.camera.position.x += (Math.random() - 0.5) * this.shake * 3;
+      this.camera.position.y += (Math.random() - 0.5) * this.shake * 3;
+    }
     this.camera.lookAt(this.camLook);
   }
 

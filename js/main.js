@@ -19,12 +19,27 @@ const bgMusic = new Audio(encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA
 bgMusic.loop = true;
 bgMusic.volume = 0.5;
 let musicStarted = false;
+const musicBtn = document.getElementById("music-toggle");
+
+function updateMusicBtn() {
+  const off = bgMusic.paused || bgMusic.muted;
+  musicBtn.textContent = off ? "🔇" : "🔊";
+  musicBtn.classList.toggle("muted", off);
+}
 function startMusic() {
   if (musicStarted) return;
   musicStarted = true;
   // los navegadores exigen un gesto del usuario; se llama en la 1ª tecla
-  bgMusic.play().catch(() => { musicStarted = false; });
+  bgMusic.play().then(updateMusicBtn).catch(() => { musicStarted = false; });
 }
+function toggleMusic() {
+  if (!musicStarted) { startMusic(); return; }
+  if (bgMusic.paused) bgMusic.play().catch(() => {});
+  else bgMusic.pause();
+  updateMusicBtn();
+}
+musicBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMusic(); });
+updateMusicBtn();
 
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
@@ -84,6 +99,7 @@ function startRace() {
 
 // ---------- INPUT GLOBAL ----------
 window.addEventListener("keydown", (e) => {
+  if (e.code === "KeyM") { toggleMusic(); return; } // tecla M: pausar/activar música
   startMusic(); // arranca la música de fondo con la primera tecla
   switch (state) {
     case "title":
