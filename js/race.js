@@ -11,9 +11,12 @@ const STEER = 16;            // desplazamiento lateral por seg a velocidad máxi
 const CENTRIFUGAL = 110;     // deriva suave hacia afuera en curvas (escalada por dt)
 
 class Race {
-  constructor(canvas, character) {
+  constructor(canvas, character, onFinish, gridOrder) {
     this.canvas = canvas;
     this.character = character;
+    this.onFinish = onFinish || null;   // callback del Grand Prix (orden final)
+    this.gridOrder = gridOrder || null; // orden de parrilla (ids delante→atrás)
+    this.world = WORLD;                  // mundo activo (ya fijado por setWorld)
 
     this.u = 0;               // parámetro a lo largo de la curva (0..1)
     this.lateral = 0;         // offset lateral en unidades
@@ -64,9 +67,10 @@ class Race {
     renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer = renderer;
 
+    const th = this.world.theme;
     const scene = new THREE.Scene();
     scene.background = this._skyTexture();
-    scene.fog = new THREE.Fog(0xbfe3ff, 110, 380);
+    scene.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
     this.scene = scene;
 
     this.maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
@@ -76,7 +80,7 @@ class Race {
     this.camPos = new THREE.Vector3();
     this.camLook = new THREE.Vector3();
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x557733, 1.05));
+    scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], 1.05));
     const sun = new THREE.DirectionalLight(0xffffff, 0.75);
     sun.position.set(80, 160, 60);
     scene.add(sun);
@@ -86,10 +90,11 @@ class Race {
     const c = document.createElement("canvas");
     c.width = 16; c.height = 256;
     const g = c.getContext("2d");
+    const sky = this.world.theme.sky;
     const grad = g.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, "#1f78e0");
-    grad.addColorStop(0.55, "#7fc0ff");
-    grad.addColorStop(1, "#d9f0ff");
+    grad.addColorStop(0, sky[0]);
+    grad.addColorStop(0.55, sky[1]);
+    grad.addColorStop(1, sky[2]);
     g.fillStyle = grad;
     g.fillRect(0, 0, 16, 256);
     const tex = new THREE.CanvasTexture(c);
@@ -120,29 +125,50 @@ class Race {
     const positions = [], uvs = [], indices = [];
     const rumbleL = { pos: [], uv: [], idx: [] };
     const rumbleR = { pos: [], uv: [], idx: [] };
-    const wall = { pos: [], uv: [], idx: [] };
+    const wall = { pos: [], uv: [], idx: [] };    // muro derecho (a rayas)
+    const wallL = { pos: [], uv: [], idx: [] };   // muro izquierdo (a rayas)
+    const skirt = { pos: [], uv: [], idx: [] };   // faldón que baja la pista al terreno
     const RUMBLE = 2.2, WALL_H = 3.5;
+    const GROUND_Y = -0.3;
+    // ¿esta pista tiene lomas? asentamos los bordes con faldones (solo Mundo 2)
+    const hasHills = !!(this.world.features && this.world.features.bigHills);
 
     for (let i = 0; i <= segs; i++) {
       const u = i / segs;
       const f = trackFrame(u);
       const n = f.normal;
+      const ey = f.pos.y;   // altura de la pista en este punto (lomas)
       const lx = f.pos.x - n.x * ROAD_HALF, lz = f.pos.z - n.z * ROAD_HALF;
       const rx = f.pos.x + n.x * ROAD_HALF, rz = f.pos.z + n.z * ROAD_HALF;
-      positions.push(lx, 0, lz, rx, 0, rz);
+      positions.push(lx, ey, lz, rx, ey, rz);
       const v = i;
       uvs.push(0, v, 1, v);
 
       // rumble izquierda
-      rumbleL.pos.push(lx - n.x * RUMBLE, 0.02, lz - n.z * RUMBLE, lx, 0.02, lz);
+      rumbleL.pos.push(lx - n.x * RUMBLE, ey + 0.02, lz - n.z * RUMBLE, lx, ey + 0.02, lz);
       rumbleL.uv.push(0, v, 1, v);
       // rumble derecha
-      rumbleR.pos.push(rx, 0.02, rz, rx + n.x * RUMBLE, 0.02, rz + n.z * RUMBLE);
+      rumbleR.pos.push(rx, ey + 0.02, rz, rx + n.x * RUMBLE, ey + 0.02, rz + n.z * RUMBLE);
       rumbleR.uv.push(0, v, 1, v);
       // muro exterior derecha (a rayas)
       const wx = rx + n.x * (RUMBLE + 0.5), wz = rz + n.z * (RUMBLE + 0.5);
-      wall.pos.push(wx, 0, wz, wx, WALL_H, wz);
+      wall.pos.push(wx, ey, wz, wx, ey + WALL_H, wz);
       wall.uv.push(u, 0, u, 1);
+      // muro exterior izquierda (a rayas)
+      const wlx = lx - n.x * (RUMBLE + 0.5), wlz = lz - n.z * (RUMBLE + 0.5);
+      wallL.pos.push(wlx, ey, wlz, wlx, ey + WALL_H, wlz);
+      wallL.uv.push(u, 0, u, 1);
+
+      // faldón de césped: dos paredes verticales que bajan de los bordes al suelo
+      if (hasHills) {
+        const olx = lx - n.x * RUMBLE, olz = lz - n.z * RUMBLE;   // borde exterior izq
+        const orx = rx + n.x * (RUMBLE + 0.5), orz = rz + n.z * (RUMBLE + 0.5);
+        // base del faldón: nunca por encima de la pista (evita faldón invertido)
+        const gy = Math.min(GROUND_Y, ey - 0.01);
+        // orden: izq-top, izq-ground, der-top, der-ground (dos tiras)
+        skirt.pos.push(olx, ey, olz, olx, gy, olz, orx, ey, orz, orx, gy, orz);
+        skirt.uv.push(0, 0, 0, 1, 0, 0, 0, 1);
+      }
 
       if (i < segs) {
         const a = i * 2;
@@ -150,6 +176,14 @@ class Race {
         rumbleL.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         rumbleR.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
         wall.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        wallL.idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        if (hasHills) {
+          const s = i * 4;   // 4 vértices de faldón por segmento
+          // tira izquierda (vértices s, s+1 y s+4, s+5)
+          skirt.idx.push(s, s + 1, s + 4, s + 1, s + 5, s + 4);
+          // tira derecha (vértices s+2, s+3 y s+6, s+7)
+          skirt.idx.push(s + 2, s + 3, s + 6, s + 3, s + 7, s + 6);
+        }
       }
     }
 
@@ -169,6 +203,20 @@ class Race {
     wallTex.anisotropy = this.maxAniso;
     this.scene.add(this._mesh(wall.pos, wall.uv, wall.idx,
       new THREE.MeshLambertMaterial({ map: wallTex, side: THREE.DoubleSide })));
+    const wallTexL = this._wallTexture();
+    wallTexL.wrapS = THREE.RepeatWrapping;
+    wallTexL.repeat.set(segs / 8, 1);
+    wallTexL.anisotropy = this.maxAniso;
+    this.scene.add(this._mesh(wallL.pos, wallL.uv, wallL.idx,
+      new THREE.MeshLambertMaterial({ map: wallTexL, side: THREE.DoubleSide })));
+
+    // Faldón de césped bajo la pista (solo mundos con lomas)
+    if (hasHills && skirt.pos.length) {
+      const skirtMat = new THREE.MeshLambertMaterial({
+        color: new THREE.Color(this.world.theme.grass[0]), side: THREE.DoubleSide,
+      });
+      this.scene.add(this._mesh(skirt.pos, skirt.uv, skirt.idx, skirtMat));
+    }
 
     // Línea de meta
     this._buildFinishLine();
@@ -181,6 +229,358 @@ class Race {
 
     // Montañas de fondo, nubes y flores
     this._buildScenery();
+
+    // Adornos especiales del mundo activo
+    const feat = this.world.features || {};
+    if (feat.tunnels) this._buildTunnels(feat.tunnels);
+    if (feat.bigHills) this._buildBigHills();
+    if (feat.fountain) this._buildFountain(feat.fountain);
+    if (feat.statues) this._buildStatues(feat.statues);
+    if (feat.grandstand) this._buildStadium(feat.grandstand);
+    if (feat.ramps) this._buildRampPads(feat.ramps);
+    if (feat.buildings) this._buildBuildings();
+  }
+
+  // ---------------- Rampas-panel (Mundo 3) ----------------
+  // Cuña baja con galones (como panel de salto de Mario Kart). Da un salto chico.
+  _chevronTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.fillStyle = "#ff7a1a"; g.fillRect(0, 0, w, h);           // naranja
+      g.strokeStyle = "#ffd21a"; g.lineWidth = h * 0.12;         // galones amarillos
+      for (let i = -2; i < 10; i++) {
+        const x = (i / 6) * w;
+        g.beginPath();
+        g.moveTo(x, 0); g.lineTo(x + w / 12, h / 2); g.lineTo(x, h); g.stroke();
+      }
+    }, 128, 64);
+  }
+
+  _buildRampPads(ramps) {
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0xe8661a });
+    const chevTex = this._chevronTexture();
+    chevTex.wrapS = THREE.RepeatWrapping; chevTex.repeat.set(2, 1);
+    chevTex.anisotropy = this.maxAniso;
+    const topMat = new THREE.MeshLambertMaterial({ map: chevTex });
+    const W = ROAD_WIDTH * 0.72, Lr = 12, H = 1.8;             // ancho, largo, alto
+
+    for (const u of ramps) {
+      const f = trackFrame(u);
+      // cuña: triángulo lateral (sube de 0 en la entrada a H en la salida)
+      const geo = new THREE.BufferGeometry();
+      const pos = [
+        -W / 2, 0, -Lr / 2,  W / 2, 0, -Lr / 2,   // 0,1 entrada (bajo)
+        -W / 2, 0,  Lr / 2,  W / 2, 0,  Lr / 2,   // 2,3 salida (bajo)
+        -W / 2, H,  Lr / 2,  W / 2, H,  Lr / 2,   // 4,5 salida (alto)
+      ];
+      const idx = [
+        0, 1, 5, 0, 5, 4,   // superficie de la rampa (entra→sube) -> galones
+        0, 2, 3, 0, 3, 1,   // base
+        2, 4, 5, 2, 5, 3,   // pared trasera (salida)
+        0, 4, 2,            // lado izq
+        1, 3, 5,            // lado der
+      ];
+      const uv = [0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 1, 1];
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx);
+      geo.computeVertexNormals();
+      // grupos: tris 0-1 (6 índices) = superficie con galones; el resto = cuerpo
+      geo.addGroup(0, 6, 0);
+      geo.addGroup(6, idx.length - 6, 1);
+      const ramp = new THREE.Mesh(geo, [topMat, bodyMat]);
+      ramp.position.set(f.pos.x, f.pos.y + 0.03, f.pos.z);
+      ramp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+      this.scene.add(ramp);
+    }
+  }
+
+  // ---------------- Estadio con graderías (Mundo 3) ----------------
+  _buildStadium(gs) {
+    // gradería principal a un lado de la recta de meta (como un estadio)
+    this._buildGrandstand(gs, 1);
+  }
+
+  // Textura de público: base de asientos azules con filas y gente dispersa
+  _crowdTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.fillStyle = "#3a5b92"; g.fillRect(0, 0, w, h);       // asientos azules
+      g.strokeStyle = "rgba(255,255,255,0.14)"; g.lineWidth = 2;
+      for (let y = 8; y < h; y += 13) { g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke(); }
+      // público: puntos en tonos de piel y ropa (apagados, no arcoíris)
+      const cols = ["#e8b48c", "#c98a5e", "#ffffff", "#d14b4b", "#2d3a52", "#f0d35a", "#9aa7b5", "#e0e0e0"];
+      for (let i = 0; i < 320; i++) {
+        g.fillStyle = cols[(Math.random() * cols.length) | 0];
+        g.beginPath(); g.arc(Math.random() * w, Math.random() * h, 3.0, 0, Math.PI * 2); g.fill();
+      }
+    }, 256, 128);
+  }
+
+  // Una gradería estilo estadio: banca inclinada + gran techo volado sobre columnas
+  _buildGrandstand(gs, side) {
+    const mid = (gs.u0 + gs.u1) / 2;
+    const f = trackFrame(mid);
+    const L = Math.max(90, (gs.u1 - gs.u0) * TRACK_LENGTH);   // largo
+    const Dbank = 22, Hback = 12;                             // profundidad / alto de la banca
+    const offset = ROAD_HALF + 26;                            // retirada (franja de césped)
+
+    const group = new THREE.Group();
+    const crowdMat = new THREE.MeshLambertMaterial({ map: this._crowdTexture() });
+    crowdMat.map.wrapS = crowdMat.map.wrapT = THREE.RepeatWrapping;
+    crowdMat.map.repeat.set(Math.max(3, L / 45), 2);
+    const white = new THREE.MeshLambertMaterial({ color: 0xeef2f6 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0xccd4dd, side: THREE.DoubleSide });
+
+    // banca inclinada (gradas): el público SOLO en la cara superior (asientos),
+    // las demás caras en gris claro liso (evita rayas en ángulo rasante)
+    const angle = Math.atan2(Hback, Dbank);
+    const bankLen = Math.hypot(Dbank, Hback);
+    const bankMats = [white, white, crowdMat, white, white, white]; // +X,-X,+Y,-Y,+Z,-Z
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(bankLen, 1.6, L), bankMats);
+    bank.rotation.z = angle;                 // inclina la banca
+    bank.position.set(Dbank / 2 + 2, Hback / 2 + 1.5, 0);
+    group.add(bank);
+    // murete frontal (cierra la base hacia la pista)
+    const front = new THREE.Mesh(new THREE.BoxGeometry(2, 4, L), white);
+    front.position.set(1.5, 2, 0); group.add(front);
+    // muro trasero alto
+    const back = new THREE.Mesh(new THREE.BoxGeometry(2.5, Hback + 7, L), white);
+    back.position.set(Dbank + 3, (Hback + 7) / 2, 0); group.add(back);
+    // techo volado hacia AFUERA (sobre los asientos, nunca sobre la pista)
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(Dbank, 1.3, L + 4), roofMat);
+    roof.rotation.z = angle * 0.45;
+    roof.position.set(Dbank / 2 + 3, Hback + 6, 0);
+    group.add(roof);
+    // columnas de soporte al frente del techo
+    for (let i = 0; i < 5; i++) {
+      const zz = -L / 2 + 6 + (i * (L - 12)) / 4;
+      const col = new THREE.Mesh(new THREE.BoxGeometry(1.2, Hback + 6, 1.2), white);
+      col.position.set(3, (Hback + 6) / 2, zz); group.add(col);
+    }
+
+    const yaw = Math.atan2(f.tangent.x, f.tangent.z);
+    group.position.set(
+      f.pos.x + f.normal.x * offset * side,
+      f.pos.y,
+      f.pos.z + f.normal.z * offset * side
+    );
+    // que la banca mire hacia la pista en ambos lados
+    group.rotation.y = yaw + (side === 1 ? 0 : Math.PI);
+    this.scene.add(group);
+  }
+
+  // ---------------- Túneles (Mundo 2) ----------------
+  // Túnel CERRADO continuo: paredes + techo sin huecos (interior oscuro),
+  // una colina verde encima (como una montaña) y un portal de piedra en cada
+  // boca, para que la entrada se vea gradual y no un salto brusco.
+  _buildTunnels(tunnels) {
+    const innerMat = new THREE.MeshLambertMaterial({ color: 0x2b2620, side: THREE.DoubleSide }); // interior
+    const stoneMat = new THREE.MeshLambertMaterial({ color: 0x8d7f6a });                          // portal
+    const hillMat  = new THREE.MeshLambertMaterial({ color: 0x4fa83f, flatShading: true });       // montaña
+    const H = ROAD_HALF + 5.5;      // altura del túnel
+    const SIDE = ROAD_HALF + 1.2;   // separación lateral de las paredes
+
+    for (const t of tunnels) {
+      const span = t.u1 - t.u0;
+      const steps = Math.max(10, Math.round(span * TRACK_LENGTH / 4));
+      const lw = { pos: [], uv: [], idx: [] };   // pared izq
+      const rw = { pos: [], uv: [], idx: [] };   // pared der
+      const rf = { pos: [], uv: [], idx: [] };   // techo
+
+      for (let i = 0; i <= steps; i++) {
+        const u = t.u0 + (span * i) / steps;
+        const f = trackFrame(u);
+        const n = f.normal, ey = f.pos.y;
+        const lx = f.pos.x - n.x * SIDE, lz = f.pos.z - n.z * SIDE;
+        const rx = f.pos.x + n.x * SIDE, rz = f.pos.z + n.z * SIDE;
+        lw.pos.push(lx, ey, lz, lx, ey + H, lz);
+        rw.pos.push(rx, ey, rz, rx, ey + H, rz);
+        rf.pos.push(lx, ey + H, lz, rx, ey + H, rz);
+        const v = i;
+        lw.uv.push(0, v, 1, v); rw.uv.push(0, v, 1, v); rf.uv.push(0, v, 1, v);
+        if (i < steps) {
+          const a = i * 2;
+          const q = [a, a + 1, a + 2, a + 1, a + 3, a + 2];
+          lw.idx.push(...q); rw.idx.push(...q); rf.idx.push(...q);
+        }
+      }
+      this.scene.add(this._mesh(lw.pos, lw.uv, lw.idx, innerMat));
+      this.scene.add(this._mesh(rw.pos, rw.uv, rw.idx, innerMat));
+      this.scene.add(this._mesh(rf.pos, rf.uv, rf.idx, innerMat));
+
+      // Colina verde ENCIMA del techo (montículo), sin tapar las bocas:
+      // es más corta que el túnel, así se ven los portales y el interior oscuro.
+      const mid = trackFrame((t.u0 + t.u1) / 2);
+      const lenU = span * TRACK_LENGTH;
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), hillMat);
+      dome.position.set(mid.pos.x, mid.pos.y + H - 2, mid.pos.z);   // sobre el techo
+      dome.rotation.y = Math.atan2(mid.tangent.x, mid.tangent.z);
+      dome.scale.set(SIDE + 8, 13, lenU * 0.32);   // ancho, bajo, corto (bocas libres)
+      this.scene.add(dome);
+
+      // Portales de piedra en las dos bocas
+      [t.u0, t.u1].forEach((uu) => {
+        const f = trackFrame(uu);
+        const n = f.normal, ey = f.pos.y;
+        const yaw = Math.atan2(f.tangent.x, f.tangent.z);
+        const pilarGeo = new THREE.BoxGeometry(2, H + 1, 2);
+        [-1, 1].forEach((s) => {
+          const p = new THREE.Mesh(pilarGeo, stoneMat);
+          p.position.set(f.pos.x + n.x * SIDE * s, ey + (H + 1) / 2, f.pos.z + n.z * SIDE * s);
+          p.rotation.y = yaw;
+          this.scene.add(p);
+        });
+        const lintel = new THREE.Mesh(new THREE.BoxGeometry(SIDE * 2 + 4, 2.4, 2.4), stoneMat);
+        lintel.position.set(f.pos.x, ey + H + 1, f.pos.z);
+        lintel.rotation.y = yaw;
+        this.scene.add(lintel);
+      });
+    }
+  }
+
+  // Grandes colinas verdes de fondo (Mundo 2: look de pradera)
+  _buildBigHills() {
+    const hillMat = new THREE.MeshLambertMaterial({ color: 0x5bb24a, flatShading: true });
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2 + 0.3;
+      const d = 360 + Math.random() * 220;
+      const r = 70 + Math.random() * 90;
+      const hill = new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.15, 14), hillMat);
+      hill.position.set(Math.cos(a) * d, r * 0.3 - 20, Math.sin(a) * d);
+      this.scene.add(hill);
+    }
+  }
+
+  // ---------------- Fuente central (Mundo 3) ----------------
+  _buildFountain(fc) {
+    const group = new THREE.Group();
+    const stone = new THREE.MeshLambertMaterial({ color: 0xcfc3a8 });
+    const water = new THREE.MeshLambertMaterial({ color: 0x4fb3d9, transparent: true, opacity: 0.85 });
+    // base circular escalonada
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(fc.radius, fc.radius + 4, 3, 40), stone);
+    base.position.y = 1.5; group.add(base);
+    const rim = new THREE.Mesh(new THREE.CylinderGeometry(fc.radius - 3, fc.radius - 3, 4, 40), stone);
+    rim.position.y = 3; group.add(rim);
+    const pool = new THREE.Mesh(new THREE.CylinderGeometry(fc.radius - 6, fc.radius - 6, 1.2, 40), water);
+    pool.position.y = 4.4; group.add(pool);
+    // pilar central + copa (como la campana de la fuente de referencia)
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(4, 6, 14, 20), stone);
+    col.position.y = 11; group.add(col);
+    const bell = new THREE.Mesh(new THREE.ConeGeometry(10, 8, 20), stone);
+    bell.position.y = 20; group.add(bell);
+    group.position.set(fc.x, 0, fc.z);
+    this.scene.add(group);
+    this.fountainCenter = { x: fc.x, z: fc.z };
+  }
+
+  // ---------------- Estatuas de bronce (Mundo 3) ----------------
+  _bronzeMat() {
+    return new THREE.MeshLambertMaterial({ color: 0xffcf3f, emissive: 0x6b4e12 }); // dorado brillante
+  }
+
+  _buildStatues(statues) {
+    for (const s of statues) {
+      const g = s.type === "woman" ? this._statueWoman() : this._statueMan();
+      g.position.set(s.x, 0, s.z);
+      g.rotation.y = s.rot || 0;
+      g.scale.multiplyScalar(s.scale || 1);
+      this.scene.add(g);
+    }
+  }
+
+  // Pedestal de piedra reutilizable
+  _pedestal(w, d) {
+    const stone = new THREE.MeshLambertMaterial({ color: 0xbdb49a });
+    const ped = new THREE.Mesh(new THREE.BoxGeometry(w, 3, d), stone);
+    ped.position.y = 1.5;
+    return ped;
+  }
+
+  // Hombre sentado en una banca (estatua dorada, estilo homenaje)
+  _statueMan() {
+    const g = new THREE.Group();
+    const bz = this._bronzeMat();
+    g.add(this._pedestal(10, 8));
+    // banca
+    const bench = new THREE.Mesh(new THREE.BoxGeometry(9, 0.8, 4), bz);
+    bench.position.y = 5; g.add(bench);
+    const backrest = new THREE.Mesh(new THREE.BoxGeometry(9, 3, 0.6), bz);
+    backrest.position.set(0, 6.8, -1.7); g.add(backrest);
+    // cuerpo sentado
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.6, 3), bz);
+    pelvis.position.set(0, 6, -0.3); g.add(pelvis);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(3.4, 4, 2.4), bz);
+    torso.position.set(0, 8.6, -0.8); torso.rotation.x = -0.12; g.add(torso);
+    // muslos hacia adelante + pantorrillas hacia abajo
+    const thighGeo = new THREE.BoxGeometry(1.3, 1.3, 4);
+    const thighL = new THREE.Mesh(thighGeo, bz); thighL.position.set(-0.9, 5.9, 1.8); g.add(thighL);
+    const thighR = new THREE.Mesh(thighGeo, bz); thighR.position.set(0.9, 5.9, 1.8); g.add(thighR);
+    const shinGeo = new THREE.BoxGeometry(1.2, 4, 1.2);
+    const shinL = new THREE.Mesh(shinGeo, bz); shinL.position.set(-0.9, 3.6, 3.6); g.add(shinL);
+    const shinR = new THREE.Mesh(shinGeo, bz); shinR.position.set(0.9, 3.6, 3.6); g.add(shinR);
+    // brazos: uno sobre el espaldar, el otro con la mano abierta (saludo)
+    const armGeo = new THREE.BoxGeometry(1, 3.4, 1);
+    const armL = new THREE.Mesh(armGeo, bz); armL.position.set(-2.4, 8.4, -0.4); armL.rotation.z = 0.5; g.add(armL);
+    const armR = new THREE.Mesh(armGeo, bz); armR.position.set(2.4, 8.6, 0.6); armR.rotation.z = -0.9; g.add(armR);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.2, 1.2), bz);
+    hand.position.set(3.7, 9.6, 1.1); g.add(hand);
+    // cabeza con sonrisa (solo silueta)
+    const neck = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), bz); neck.position.set(0, 10.8, -0.9); g.add(neck);
+    const head = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.6, 2.2), bz); head.position.set(0, 12.4, -0.9); g.add(head);
+    return g;
+  }
+
+  // Mujer de pie con falda al viento (estatua dorada)
+  _statueWoman() {
+    const g = new THREE.Group();
+    const bz = this._bronzeMat();
+    g.add(this._pedestal(8, 8));
+    // falda larga tipo cono (vuelo)
+    const skirt = new THREE.Mesh(new THREE.ConeGeometry(4.5, 9, 16), bz);
+    skirt.position.y = 7.5; g.add(skirt);
+    // tela al viento (plano lateral)
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9, 6), bz);
+    cloth.position.set(4, 7.5, 0); cloth.rotation.z = -0.5; g.add(cloth);
+    // torso
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.6, 1.8), bz);
+    torso.position.y = 13; g.add(torso);
+    // brazos
+    const armGeo = new THREE.BoxGeometry(0.8, 3.4, 0.8);
+    const armL = new THREE.Mesh(armGeo, bz); armL.position.set(-1.8, 12.8, 0.2); armL.rotation.z = 0.35; g.add(armL);
+    const armR = new THREE.Mesh(armGeo, bz); armR.position.set(1.8, 12.8, 0.2); armR.rotation.z = -0.35; g.add(armR);
+    // cabeza + melena
+    const head = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.2, 1.8), bz); head.position.y = 16; g.add(head);
+    const hair = new THREE.Mesh(new THREE.BoxGeometry(2.6, 3.2, 2.4), bz); hair.position.set(0, 16, -0.5); g.add(hair);
+    return g;
+  }
+
+  // ---------------- Edificios de la plaza (Mundo 3) ----------------
+  _buildBuildings() {
+    const wallMats = [0xe9d8b0, 0xd9c48c, 0xe7c7a0].map((c) => new THREE.MeshLambertMaterial({ color: c }));
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0xc24b3a });
+    // casas en el infield central (lejos de la pista y de la fuente)
+    const spots = [[-75, -55], [75, -55], [-75, 60], [75, 60]];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z] = spots[i];
+      const grp = new THREE.Group();
+      const w = 20 + Math.random() * 14, h = 14 + Math.random() * 10, d = 18 + Math.random() * 12;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMats[i % wallMats.length]);
+      body.position.y = h / 2; grp.add(body);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.8, 8, 4), roofMat);
+      roof.position.y = h + 4; roof.rotation.y = Math.PI / 4; grp.add(roof);
+      grp.position.set(x, 0, z);
+      this.scene.add(grp);
+    }
+    // unas palmeras cerca de la fuente
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x8a5a2b });
+    const palmMat = new THREE.MeshLambertMaterial({ color: 0x2f8f36, flatShading: true });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const x = Math.cos(a) * 70, z = Math.sin(a) * 70;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1, 12, 7), trunkMat);
+      trunk.position.set(x, 6, z); this.scene.add(trunk);
+      const top = new THREE.Mesh(new THREE.IcosahedronGeometry(3.5, 0), palmMat);
+      top.position.set(x, 12.5, z); this.scene.add(top);
+    }
   }
 
   _buildStartLights() {
@@ -209,7 +609,7 @@ class Race {
 
     // Flotando sobre la pista, bastante adelante de la meta
     const f = trackFrame(26 / TRACK_LENGTH);
-    group.position.set(f.pos.x, 0, f.pos.z);
+    group.position.set(f.pos.x, f.pos.y, f.pos.z);
     group.visible = false;
     this.scene.add(group);
     this.startLights = group;
@@ -253,7 +653,7 @@ class Race {
     plane.rotation.x = -Math.PI / 2;
     const angle = Math.atan2(f.tangent.x, f.tangent.z);
     plane.rotation.z = angle;
-    plane.position.set(f.pos.x, 0.05, f.pos.z);
+    plane.position.set(f.pos.x, f.pos.y + 0.05, f.pos.z);
     this.scene.add(plane);
   }
 
@@ -384,21 +784,43 @@ class Race {
 
   // ---------------- Karts (carros de balineras colombianos) ----------------
   _buildRacers() {
-    // Kart del jugador: carro de balinera 3D visto desde atrás
+    // Orden de parrilla (ids de delante hacia atrás). Si el GP no lo pasó,
+    // se arma uno por defecto con el jugador adelante.
+    let grid = this.gridOrder;
+    if (!grid || !grid.length) {
+      grid = [this.character.id].concat(
+        CHARACTERS.filter((c) => c.id !== this.character.id).map((c) => c.id)
+      );
+    }
+    // slot de salida por id: fila (de a 2) y lado
+    const slotOf = {};
+    grid.forEach((id, idx) => {
+      const row = Math.floor(idx / 2), col = idx % 2;
+      slotOf[id] = {
+        u: (-(4 + row * 9)) / TRACK_LENGTH,     // escalonados detrás de la meta
+        lateral: col === 0 ? -5.5 : 5.5,
+      };
+    });
+
+    // Kart del jugador: arranca en el puesto de parrilla que le toque
     this.playerKart = this._makeBalineraKart(this.character);
     this.scene.add(this.playerKart.group);
+    const ps = slotOf[this.character.id] || { u: 0, lateral: 0 };
+    this.u = ps.u;
+    this.lateral = ps.lateral;
+    this.startGridU = ps.u;
 
-    // Rivales: también carros de balineras 3D, en la parrilla de salida
+    // Rivales: cada uno en su puesto de parrilla
     const rivals = CHARACTERS.filter((c) => c.id !== this.character.id);
-    this.rivals = rivals.map((c, i) => {
+    this.rivals = rivals.map((c) => {
       const kart = this._makeBalineraKart(c);
       this.scene.add(kart.group);
-      const row = Math.floor(i / 2), col = i % 2;
+      const s = slotOf[c.id] || { u: -8 / TRACK_LENGTH, lateral: 0 };
       return {
         character: c,
         kart,
-        u: (-(row + 1) * 8) / TRACK_LENGTH,   // detrás de la línea
-        lateral: col === 0 ? -5 : 5,
+        u: s.u,
+        lateral: s.lateral,
         laps: 0,
         speed: 0,
         skill: 1.1 + Math.random() * 0.22,    // todos más rápidos que el jugador; la carrera es dura
@@ -552,8 +974,9 @@ class Race {
 
   _grassTexture() {
     const t = this._canvasTexture((g, w, h) => {
+      const gc = this.world.theme.grass;
       const base = g.createLinearGradient(0, 0, w, h);
-      base.addColorStop(0, "#3f9e3f"); base.addColorStop(1, "#46ab46");
+      base.addColorStop(0, gc[0]); base.addColorStop(1, gc[1]);
       g.fillStyle = base; g.fillRect(0, 0, w, h);
       // matas de pasto en varios tonos
       const shades = ["#2f8a2f", "#37902f", "#4bb04b", "#58bf58", "#2a7f2a"];
@@ -627,8 +1050,9 @@ class Race {
 
   _wallTexture() {
     return this._canvasTexture((g, w, h) => {
+      const wc = this.world.theme.wall;
       for (let i = 0; i < 6; i++) {
-        g.fillStyle = i % 2 ? "#f4c20d" : "#1d4ed8";
+        g.fillStyle = i % 2 ? wc[0] : wc[1];
         g.fillRect((i * w) / 6, 0, w / 6, h);
       }
     }, 96, 48);
@@ -735,7 +1159,7 @@ class Race {
         const sprite = new THREE.Sprite(mat);
         sprite.scale.set(3.0, 5.8, 1); // proporción alta de la cajita
         const f = trackFrame(u);
-        sprite.position.set(f.pos.x + f.normal.x * lat, 3.4, f.pos.z + f.normal.z * lat);
+        sprite.position.set(f.pos.x + f.normal.x * lat, f.pos.y + 3.4, f.pos.z + f.normal.z * lat);
         this.scene.add(sprite);
         this.items.push({ sprite, u, lateral: lat, active: true, respawn: 0, bob: Math.random() * Math.PI * 2 });
       }
@@ -771,7 +1195,7 @@ class Race {
       const f = trackFrame(it.u);
       const x = f.pos.x + f.normal.x * it.lateral;
       const z = f.pos.z + f.normal.z * it.lateral;
-      it.sprite.position.set(x, 3.4 + Math.sin(it.bob) * 0.4, z);
+      it.sprite.position.set(x, f.pos.y + 3.4 + Math.sin(it.bob) * 0.4, z);
       it.sprite.material.rotation = Math.sin(it.bob * 0.5) * 0.25;
 
       // ¿el jugador la toca? (solo si no lleva poder)
@@ -833,13 +1257,30 @@ class Race {
   }
 
   _announcePower(p) {
+    this._announce(`${p.emoji} ${p.name}`, p.color);
+  }
+
+  // Aviso genérico en pantalla (reutiliza el cartel de poderes)
+  _announce(text, color) {
     const el = document.getElementById("powerup-announce");
     if (!el) return;
-    el.textContent = `${p.emoji} ${p.name}`;
-    el.style.color = p.color;
+    el.textContent = text;
+    el.style.color = color || "#fff";
     el.classList.remove("show");
     void el.offsetWidth; // reinicia la animación
     el.classList.add("show");
+  }
+
+  // Altura vertical del salto (parábola), 0 si está en el suelo
+  _airHeight(air) {
+    if (!air) return 0;
+    return Math.max(0, air.vy * air.t - 0.5 * air.g * air.t * air.t);
+  }
+
+  // ¿se cruzó el parámetro 'target' al pasar de prev a cur (con wrap 1→0)?
+  _crossedU(prev, cur, target) {
+    if (cur >= prev) return target > prev && target <= cur;
+    return target > prev || target <= cur;   // dio la vuelta
   }
 
   _updateItemHUD() {
@@ -1019,7 +1460,7 @@ class Race {
       const f = trackFrame(p.u);
       const x = f.pos.x + f.normal.x * p.lateral;
       const z = f.pos.z + f.normal.z * p.lateral;
-      p.mesh.position.set(x, 1.4, z);
+      p.mesh.position.set(x, f.pos.y + 1.4, z);
 
       // la bola de fuego parpadea y gira
       if (p.kind === "fuego") {
@@ -1062,7 +1503,7 @@ class Race {
       const f = trackFrame(b.u);
       const x = f.pos.x + f.normal.x * b.lateral;
       const z = f.pos.z + f.normal.z * b.lateral;
-      b.mesh.position.set(x, 1.1, z);
+      b.mesh.position.set(x, f.pos.y + 1.1, z);
       b.mesh.material.rotation += dt * 1.5;
 
       let hit = false;
@@ -1145,8 +1586,9 @@ class Race {
     // inicializa la cámara en la toma frontal para evitar un salto en el 1er frame
     const f = this.playerPos;
     const kx = this.playerKart.group.position.x, kz = this.playerKart.group.position.z;
-    this.camPos.set(kx - f.tangent.x * 11, 6, kz - f.tangent.z * 11);
-    this.camLook.set(kx + f.tangent.x * 14, 2.2, kz + f.tangent.z * 14);
+    const ky = this.playerKart.group.position.y;
+    this.camPos.set(kx - f.tangent.x * 11, ky + 6, kz - f.tangent.z * 11);
+    this.camLook.set(kx + f.tangent.x * 14, ky + 2.2, kz + f.tangent.z * 14);
     requestAnimationFrame(this._loop);
   }
 
@@ -1238,13 +1680,14 @@ class Race {
   // Cámara de resultados: orbita alrededor del kart mostrando todos los ángulos
   _updateFinishCamera() {
     const px = this.playerKart.group.position.x;
+    const py = this.playerKart.group.position.y;
     const pz = this.playerKart.group.position.z;
     const t = this.finishTime;
     const ang = t * 1.0;                 // giro continuo (frente, lados, atrás)
     const dist = 12;
     const h = 4.5 + Math.sin(t * 0.7) * 2.5;
-    this.camera.position.set(px + Math.cos(ang) * dist, h, pz + Math.sin(ang) * dist);
-    this.camera.lookAt(px, 2.2, pz);
+    this.camera.position.set(px + Math.cos(ang) * dist, py + h, pz + Math.sin(ang) * dist);
+    this.camera.lookAt(px, py + 2.2, pz);
   }
 
   // Panel de resultados finales
@@ -1270,6 +1713,15 @@ class Race {
     const placeEl = document.getElementById("results-place");
     placeEl.textContent = `${place}º LUGAR`;
     panel.classList.add("show");
+
+    // Orden final (para el acumulado del Grand Prix)
+    this.finalOrder = ranking.map((e) => (
+      e.player
+        ? { id: this.character.id, name: this.character.name, photo: this.character.photo, isPlayer: true }
+        : { id: e.r.character.id, name: e.r.character.name, photo: e.r.character.photo, isPlayer: false }
+    ));
+    this.playerPlace = place;
+    if (this.onFinish) this.onFinish(this.finalOrder, place);
   }
 
   // Colisiones arcade: "pum" al golpear (un solo impulso), se separan y frenan
@@ -1334,6 +1786,7 @@ class Race {
     this._placeRacers();            // karts quietos en la parrilla
     const f = this.playerPos;
     const kx = this.playerKart.group.position.x;
+    const ky = this.playerKart.group.position.y;
     const kz = this.playerKart.group.position.z;
 
     if (this.phase === "introFront") {
@@ -1343,10 +1796,10 @@ class Race {
       const dist = 12;
       this.camera.position.set(
         kx + f.tangent.x * dist + f.normal.x * Math.sin(ang) * 6,
-        3.4,
+        ky + 3.4,
         kz + f.tangent.z * dist + f.normal.z * Math.sin(ang) * 6
       );
-      this.camera.lookAt(kx, 2.3, kz);
+      this.camera.lookAt(kx, ky + 2.3, kz);
       this.startLights.visible = false;
       this.hud.message.textContent = "";
       if (this.phaseTime >= this.INTRO_FRONT) { this.phase = "introBack"; this.phaseTime = 0; }
@@ -1355,10 +1808,10 @@ class Race {
       // TOMA DE ATRÁS: cámara baja detrás que sube a la posición de juego
       const t = Math.min(1, this.phaseTime / this.INTRO_BACK);
       const back = 7 + t * 4, height = 2 + t * 4;
-      this.camera.position.set(kx - f.tangent.x * back, height, kz - f.tangent.z * back);
-      this.camera.lookAt(kx + f.tangent.x * 6, 2.2, kz + f.tangent.z * 6);
+      this.camera.position.set(kx - f.tangent.x * back, ky + height, kz - f.tangent.z * back);
+      this.camera.lookAt(kx + f.tangent.x * 6, ky + 2.2, kz + f.tangent.z * 6);
       this.camPos.copy(this.camera.position);
-      this.camLook.set(kx + f.tangent.x * 14, 2.2, kz + f.tangent.z * 14);
+      this.camLook.set(kx + f.tangent.x * 14, ky + 2.2, kz + f.tangent.z * 14);
       if (this.phaseTime >= this.INTRO_BACK) {
         this.phase = "lights"; this.phaseTime = 0; this.lightLevel = 0;
         this.startLights.visible = true;
@@ -1399,15 +1852,13 @@ class Race {
     const right = this.keys["ArrowRight"] || this.keys["KeyD"];
 
     const boosting = this.boost > 0 || this.star > 0;
-    const offRoad = Math.abs(this.lateral) > ROAD_HALF && !boosting; // la estrella/turbo pasa por fuera
-    let maxSpeed = offRoad ? OFFROAD_MAX : MAX_SPEED;
+    let maxSpeed = MAX_SPEED;
     if (boosting) maxSpeed = MAX_SPEED * 1.5;
 
     if (boosting) this.speed += ACCEL * 1.6 * dt;
     else if (accel) this.speed += ACCEL * dt;
     else if (brake) this.speed -= BRAKE * dt;
     else this.speed -= ACCEL * 0.45 * dt;
-    if (offRoad && this.speed > OFFROAD_MAX) this.speed -= OFFROAD_DECEL * dt;
     this.speed = Math.max(0, Math.min(maxSpeed, this.speed));
 
     const speedPct = this.speed / MAX_SPEED;
@@ -1423,8 +1874,45 @@ class Race {
     const curveAmt = f1.tangent.clone().sub(f0.tangent).dot(f0.normal);
     this.lateral += curveAmt * CENTRIFUGAL * speedPct * dt;
 
-    this.lateral = Math.max(-ROAD_HALF - 6, Math.min(ROAD_HALF + 6, this.lateral));
-    this.heading += ((steerInput * 0.35 * speedPct) - this.heading) * Math.min(1, dt * 8);
+    // MURO SÓLIDO: el kart no se pasa de la pista; roza y frena contra la valla
+    const LIMIT = ROAD_HALF + 1.5;
+    if (this.lateral > LIMIT || this.lateral < -LIMIT) {
+      this.lateral = Math.max(-LIMIT, Math.min(LIMIT, this.lateral));
+      if (this.speed > MAX_SPEED * 0.35) { this.speed *= 0.97; this.shake = Math.max(this.shake, 0.06); }
+    }
+    // inclinación del cuerpo (lean) hacia la curva, más marcada
+    this.heading += ((steerInput * 0.5 * speedPct) - this.heading) * Math.min(1, dt * 8);
+
+    // GIRO VISUAL (yaw): el kart se angula al volante, como un carro de verdad
+    const targetYaw = steerInput * 0.58 * (0.35 + 0.65 * speedPct);
+    this.steerYaw = (this.steerYaw || 0) + (targetYaw - (this.steerYaw || 0)) * Math.min(1, dt * 8);
+    // ruedas delanteras giran con el volante
+    this.wheelSteer = (this.wheelSteer || 0) + (steerInput * 0.55 - (this.wheelSteer || 0)) * Math.min(1, dt * 12);
+
+    // ----- RAMPAS-PANEL: al cruzar una rampa, SALTO PEQUEÑO + impulso -----
+    if (this.air) {
+      this.air.t += dt;
+      if (this.air.t >= this.air.dur) {             // aterriza
+        this.air = null;
+        this.shake = Math.max(this.shake, 0.08);
+      }
+    }
+    const ramps = this.world.features && this.world.features.ramps;
+    if (ramps && !this.air) {
+      const prevU = this._lastU ?? this.u;
+      const nextU = this.u + (this.speed * dt) / TRACK_LENGTH;
+      for (const ru of ramps) {
+        if (this._crossedU(prevU, nextU, ru) && this.speed > MAX_SPEED * 0.3) {
+          const vy = 10, g = 44;                    // salto pequeño (~1.1 de alto)
+          this.air = { t: 0, dur: (2 * vy) / g, vy, g };
+          this.boost = Math.max(this.boost, 0.45);  // pequeño impulso tipo panel
+          this.speed = Math.min(MAX_SPEED * 1.2, this.speed + 10);
+          if (window.playPowerUse) window.playPowerUse();
+          break;
+        }
+      }
+    }
+    this._lastU = this.u;
 
     this.u += (this.speed * dt) / TRACK_LENGTH;
     if (this.u >= 1) {
@@ -1468,11 +1956,30 @@ class Race {
       if (r.speed < target) r.speed = Math.min(target, r.speed + ACCEL * dt);
       else r.speed = Math.max(target, r.speed - BRAKE * 0.6 * dt);
 
+      // salto pequeño en rampas-panel (cosmético para el rival)
+      const ramps = this.world.features && this.world.features.ramps;
+      if (r.air) {
+        r.air.t += dt;
+        if (r.air.t >= r.air.dur) r.air = null;
+      } else if (ramps) {
+        const nextU = r.u + (r.speed * dt) / TRACK_LENGTH;
+        for (const ru of ramps) {
+          if (this._crossedU(r._lastU ?? r.u, nextU, ru) && r.speed > MAX_SPEED * 0.3) {
+            r.air = { t: 0, dur: (2 * 10) / 44, vy: 10, g: 44 };
+            break;
+          }
+        }
+      }
+      r._lastU = r.u;
+
       // IA de línea: busca una trazada suave con leve vaivén
       r.wobble += dt * 0.7;
       const targetLat = Math.sin(r.wobble + r.phase) * 4.5;
       r.lateral += (targetLat - r.lateral) * Math.min(1, dt * 1.8);
       r.lateral = Math.max(-ROAD_HALF + 2, Math.min(ROAD_HALF - 2, r.lateral));
+      // giro visual del rival hacia su trazada
+      const rTarget = Math.max(-0.4, Math.min(0.4, (targetLat - r.lateral) * 0.1));
+      r.steerYaw = (r.steerYaw || 0) + (rTarget - (r.steerYaw || 0)) * Math.min(1, dt * 5);
 
       r.u += (r.speed * dt) / TRACK_LENGTH;
       if (r.u >= 1) { r.u -= 1; r.laps += 1; }
@@ -1512,29 +2019,38 @@ class Race {
   }
 
   _placeRacers() {
+    // TOPE DURO definitivo: ni el jugador ni los rivales pueden pasar la valla,
+    // pase lo que pase (choques, centrífuga, etc.). Es la única fuente de verdad.
+    const WALL = ROAD_HALF + 1.2;
+    this.lateral = Math.max(-WALL, Math.min(WALL, this.lateral));
+
     // jugador
     const pf = trackFrame(this.u);
     const px = pf.pos.x + pf.normal.x * this.lateral;
     const pz = pf.pos.z + pf.normal.z * this.lateral;
-    this.playerKart.group.position.set(px, 0, pz);
+    this.playerKart.group.position.set(px, pf.pos.y + this._airHeight(this.air), pz);
     const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
-    // trompo al recibir un impacto
-    this.playerKart.group.rotation.y = yaw + (this.playerSpin > 0 ? (this.playerSpinAngle || 0) : 0);
+    // trompo al recibir un impacto + giro del volante (yaw) para que se sienta carro
+    this.playerKart.group.rotation.y = yaw + (this.steerYaw || 0) + (this.playerSpin > 0 ? (this.playerSpinAngle || 0) : 0);
     this.playerKart.group.rotation.z = -this.heading;
     // destello de la superestrella (invencible)
     const starScl = this.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
     this.playerKart.group.scale.setScalar(starScl);
-    for (const w of this.playerKart.wheels) w.rotation.x += this.speed * 0.03;
+    this.playerKart.wheels.forEach((w, i) => {
+      w.rotation.x += this.speed * 0.03;
+      if (i < 2) w.rotation.y = this.wheelSteer || 0;   // ruedas delanteras giran
+    });
     this.playerPos = pf;
     this.playerXZ = { x: px, z: pz };
 
     // rivales
     for (const r of this.rivals) {
+      r.lateral = Math.max(-WALL, Math.min(WALL, r.lateral));  // tampoco pasan la valla
       const f = trackFrame(r.u);
       const x = f.pos.x + f.normal.x * r.lateral;
       const z = f.pos.z + f.normal.z * r.lateral;
-      r.kart.group.position.set(x, 0, z);
-      r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + (r.spin > 0 ? (r.spinAngle || 0) : 0);
+      r.kart.group.position.set(x, f.pos.y + this._airHeight(r.air), z);
+      r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + (r.steerYaw || 0) + (r.spin > 0 ? (r.spinAngle || 0) : 0);
       const scl = r.shrink > 0 ? 0.5 : 1;
       r.kart.group.scale.setScalar(scl);
       for (const w of r.kart.wheels) w.rotation.x += r.speed * 0.03;
@@ -1546,15 +2062,16 @@ class Race {
     const f = this.playerPos;
     const back = 11, height = 6, look = 14;
     const px = this.playerKart.group.position.x;
+    const py = this.playerKart.group.position.y;
     const pz = this.playerKart.group.position.z;
     const targetPos = new THREE.Vector3(
       px - f.tangent.x * back,
-      height,
+      py + height,
       pz - f.tangent.z * back
     );
     const targetLook = new THREE.Vector3(
       px + f.tangent.x * look,
-      2.2,
+      py + 2.2,
       pz + f.tangent.z * look
     );
     this.camPos.lerp(targetPos, lerp);

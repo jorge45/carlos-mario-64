@@ -516,3 +516,120 @@ html, body {
   object-fit: cover; border: 2px solid #7a5cff; border-radius: 4px; background: #000;
 }
 .results-hint { margin-top: 10px; font-size: 0.9vw; color: #cfe; opacity: 0.85; }
+
+/* ---------- GRAN PREMIO: intro de mundo, clasificación y campeón ---------- */
+.world-progress {
+  font-size: 1.1vw;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #ffe600;
+  text-shadow: 2px 2px 0 #000;
+  margin-bottom: 8px;
+}
+
+/* fondo valle de palmas también para clasificación y campeón */
+#screen-standings, #screen-champion {
+  background-color: #1f4d2b;
+  background-image:
+    linear-gradient(rgba(20, 70, 34, 0.72), rgba(14, 50, 26, 0.82)),
+    url("assets/ui/palmas_cocora.jpeg");
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.standings-head {
+  font-size: 2vw;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+  margin-bottom: 18px;
+}
+.standings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 3px solid #ffe600;
+  border-radius: 14px;
+  padding: 16px 24px;
+  min-width: 40vw;
+}
+.standings-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 1.3vw;
+  font-weight: 800;
+  color: #fff;
+  padding: 2px 0;
+}
+.standings-row.me { color: #3ea7ff; }
+.standings-row.winner {
+  color: #ffe600;
+  text-shadow: 0 0 12px rgba(255, 230, 0, 0.7);
+}
+.standings-row .st-pos {
+  width: 2.4vw;
+  text-align: right;
+  font-style: italic;
+  color: #ffe600;
+}
+.standings-row.me .st-pos { color: #3ea7ff; }
+.standings-row img {
+  width: 2.6vw; height: 2.6vw; min-width: 34px; min-height: 34px;
+  object-fit: cover; border: 2px solid #7a5cff; border-radius: 5px; background: #000;
+}
+.standings-row .st-name { flex: 1; letter-spacing: 1px; }
+.standings-row .st-pts {
+  font-weight: 900;
+  color: #a8ff4d;
+  min-width: 5vw;
+  text-align: right;
+}
+
+/* ---------- CAMPEÓN ---------- */
+.champ-trophy {
+  font-size: 4vw;
+  filter: drop-shadow(0 0 16px rgba(255, 215, 0, 0.8));
+  animation: trophyBob 1.2s ease-in-out infinite alternate;
+}
+@keyframes trophyBob {
+  from { transform: translateY(0) scale(1); }
+  to { transform: translateY(-8px) scale(1.06); }
+}
+.champ-label {
+  font-size: 2.2vw;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #ffe600;
+  text-shadow: 2px 2px 0 #000;
+  margin: 6px 0 2px;
+}
+.selected-face.champ {
+  width: 150px;
+  height: 150px;
+  border: 5px solid #ffe600;
+  box-shadow: 0 0 28px rgba(255, 230, 0, 0.7);
+}
+.champ-name {
+  font-size: 2.6vw;
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+  margin-top: 10px;
+}
+.champ-points {
+  font-size: 1.4vw;
+  font-weight: 900;
+  color: #a8ff4d;
+  margin-top: 2px;
+}
+.champ-prize {
+  font-size: 1.2vw;
+  color: #ffd9a0;
+  margin: 8px 0 14px;
+  letter-spacing: 1px;
+}
+.champ-standings { min-width: 36vw; }

@@ -1,35 +1,153 @@
-// Pista 3D del Mundo 1: "Circuito Carlos Mario".
-// Definida como una curva cerrada Catmull-Rom en el plano XZ (y = altura).
-// Three.js genera la geometría de la carretera, el césped y los adornos.
+// Sistema de MUNDOS del Grand Prix de Carlos Mario 64.
+// Cada mundo define sus puntos de control (curva cerrada Catmull-Rom en XZ,
+// con 'y' para lomas y bajadas), su ancho de carretera, su tema de colores y
+// sus adornos especiales (túneles, estatuas, colinas, edificios).
+//
+// Globals mutables que consume race.js: TRACK_CURVE, TRACK_LENGTH,
+// ROAD_WIDTH, ROAD_HALF, WORLD. Se cambian con setWorld(i).
 
-const ROAD_WIDTH = 22;          // ancho total de la carretera (unidades)
-const ROAD_HALF = ROAD_WIDTH / 2;
+// ---------- Definición de los tres mundos ----------
+const WORLDS = [
+  // ---------------- MUNDO 1: el circuito original (plano) ----------------
+  {
+    id: "carlosmario",
+    name: "MUNDO 1",
+    subtitle: "CIRCUITO CARLOS MARIO",
+    roadWidth: 22,
+    build: function () {
+      const pts = [];
+      const rx = 185, rz = 140, n = 12;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const wobble = 1 + 0.06 * Math.sin(a * 2) + 0.04 * Math.cos(a * 3);
+        pts.push(new THREE.Vector3(Math.cos(a) * rx * wobble, 0, Math.sin(a) * rz * wobble));
+      }
+      return pts;
+    },
+    theme: {
+      sky: ["#1f78e0", "#7fc0ff", "#d9f0ff"],
+      fog: [0xbfe3ff, 110, 380],
+      hemi: [0xffffff, 0x557733],
+      grass: ["#3f9e3f", "#46ab46"],
+      wall: ["#f4c20d", "#1d4ed8"],   // bloques azul/amarillo
+      pano: "hills",
+    },
+    features: {},
+  },
 
-// Puntos de control de un circuito ovalado con curvas tipo Mario Kart.
-function buildControlPoints() {
-  const pts = [];
-  const rx = 185, rz = 140;
-  const n = 12;
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2;
-    // variación suave de radio para curvas limpias tipo raceway
-    const wobble = 1 + 0.06 * Math.sin(a * 2) + 0.04 * Math.cos(a * 3);
-    const x = Math.cos(a) * rx * wobble;
-    const z = Math.sin(a) * rz * wobble;
-    pts.push(new THREE.Vector3(x, 0, z));
-  }
-  return pts;
+  // ---------------- MUNDO 2: lomas, bajadas y túneles ----------------
+  {
+    id: "lomas",
+    name: "MUNDO 2",
+    subtitle: "LOMAS Y TÚNELES",
+    roadWidth: 24,
+    build: function () {
+      const pts = [];
+      const rx = 250, rz = 180, n = 16;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        // curvas complejas: varias armónicas de radio
+        const wobble = 1 + 0.14 * Math.sin(a * 3) + 0.08 * Math.cos(a * 2) + 0.05 * Math.sin(a * 5);
+        const x = Math.cos(a) * rx * wobble;
+        const z = Math.sin(a) * rz * wobble;
+        // lomas y bajadas suaves que se mantienen SOBRE el césped (no trincheras)
+        const y = 8 + 7 * Math.sin(a * 2) + 4 * Math.sin(a * 3);
+        pts.push(new THREE.Vector3(x, y, z));
+      }
+      return pts;
+    },
+    theme: {
+      sky: ["#ffd54a", "#ffe9a0", "#eaf7c8"],   // cielo cálido estilo pradera
+      fog: [0xf3eab0, 150, 460],
+      hemi: [0xfff3c4, 0x6b8f3a],
+      grass: ["#4fb24a", "#58c152"],
+      wall: ["#e84d3d", "#2f8f36"],             // bloques rojo/verde
+      pano: "bighills",
+    },
+    features: {
+      // túneles: tramos (u0..u1) donde la pista pasa bajo una bóveda
+      tunnels: [{ u0: 0.16, u1: 0.25 }, { u0: 0.62, u1: 0.72 }],
+      bigHills: true,
+    },
+  },
+
+  // ---------------- MUNDO 3: circuito del estadio (serpenteante, con rampas) --
+  {
+    id: "estadio",
+    name: "MUNDO 3",
+    subtitle: "ESTADIO DE LAS ESTATUAS",
+    roadWidth: 26,
+    // Trazado complejo inspirado en el mapa: horquillas, eses y rectas.
+    // Algunos puntos llevan altura (y) para formar RAMPAS con salto.
+    build: function () {
+      const P = [
+        [ -50, 240,  0],   // 0  meta (recta inferior)
+        [-205, 235,  0],   // 1  recta inferior-izq
+        [-305, 165,  0],   // 2  curva inferior-izq
+        [-305,  35,  0],   // 3  recta izquierda
+        [-225, -25,  0],   // 4  entra (pellizco izq)
+        [-290,-125,  0],   // 5  sale, sube
+        [-225,-220,  0],   // 6  esquina superior-izq
+        [-105,-220,  0],   // 7  recta superior
+        [ -70,-105,  0],   // 8  ese: baja
+        [  35,-130,  0],   // 9  ese: vuelve
+        [  45,-235,  0],   // 10 pico superior-centro
+        [ 180,-230,  0],   // 11 recta superior-der
+        [ 300,-150,  0],   // 12 esquina superior-der
+        [ 250, -35,  0],   // 13 pellizco der
+        [ 325,  65,  0],   // 14 panza derecha
+        [ 260, 170,  0],   // 15 baja por la derecha
+        [ 150, 240,  0],   // 16 esquina inferior-der
+        [  40, 150,  0],   // 17 horquilla inferior
+        [ -20, 240,  0],   // 18 vuelve a la recta de meta
+      ];
+      return P.map((p) => new THREE.Vector3(p[0], p[2], p[1]));
+    },
+    theme: {
+      sky: ["#1f9fd0", "#7fd4e8", "#eafbff"],   // cielo de estadio, azul brillante
+      fog: [0xdff4ff, 170, 540],
+      hemi: [0xffffff, 0x4f6a44],
+      grass: ["#49ab49", "#57bb57"],
+      wall: ["#ffffff", "#e23b3b"],             // vallas rojo/blanco
+      pano: "city",
+    },
+    features: {
+      // estatuas DORADAS grandes, junto a la pista para que se vean al pasar
+      statues: [
+        { type: "man",   x: -120, z: 120, scale: 3.0, rot: 0.9 },
+        { type: "woman", x:  120, z: -60, scale: 3.0, rot: -1.2 },
+      ],
+      fountain: { x: 10, z: 10, radius: 30 },
+      buildings: true,
+      grandstand: { u0: 0.015, u1: 0.075 },      // gradería junto a la recta de meta
+      ramps: [0.21, 0.52, 0.80],                  // paneles-rampa (salto pequeño)
+    },
+  },
+];
+
+// ---------- Estado activo (lo que lee race.js) ----------
+let WORLD = WORLDS[0];
+let ROAD_WIDTH = WORLD.roadWidth;
+let ROAD_HALF = ROAD_WIDTH / 2;
+let TRACK_CURVE = new THREE.CatmullRomCurve3(WORLD.build(), true, "catmullrom", 0.5);
+let TRACK_LENGTH = TRACK_CURVE.getLength();
+
+// Cambia el mundo activo (0..2) y reconstruye la curva global.
+function setWorld(index) {
+  WORLD = WORLDS[((index % WORLDS.length) + WORLDS.length) % WORLDS.length];
+  ROAD_WIDTH = WORLD.roadWidth;
+  ROAD_HALF = ROAD_WIDTH / 2;
+  TRACK_CURVE = new THREE.CatmullRomCurve3(WORLD.build(), true, "catmullrom", 0.5);
+  TRACK_LENGTH = TRACK_CURVE.getLength();
+  return WORLD;
 }
 
-const TRACK_CURVE = new THREE.CatmullRomCurve3(buildControlPoints(), true, "catmullrom", 0.5);
-const TRACK_LENGTH = TRACK_CURVE.getLength();
-
-// Posición y marco de referencia en el parámetro u (0..1) con un offset lateral
+// Posición y marco de referencia en el parámetro u (0..1).
+// pos incluye la altura (y) para las lomas; la normal es horizontal.
 function trackFrame(u) {
   u = ((u % 1) + 1) % 1;
   const pos = TRACK_CURVE.getPointAt(u);
   const tangent = TRACK_CURVE.getTangentAt(u).normalize();
-  // normal horizontal (perpendicular a la tangente en el plano XZ)
   const normal = new THREE.Vector3(-tangent.z, 0, tangent.x).normalize();
   return { pos, tangent, normal };
 }

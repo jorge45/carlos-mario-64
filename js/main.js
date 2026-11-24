@@ -6,6 +6,8 @@ const screens = {
   select: document.getElementById("screen-select"),
   worldintro: document.getElementById("screen-worldintro"),
   race: document.getElementById("screen-race"),
+  standings: document.getElementById("screen-standings"),
+  champion: document.getElementById("screen-champion"),
 };
 
 let state = "title";
@@ -13,6 +15,50 @@ let modeIndex = 0; // 0 = 1 jugador, 1 = 2 jugadores (deshabilitado)
 let charIndex = 0;
 let selectedCharacter = null;
 let currentRace = null;
+
+// ---------- GRAN PREMIO: 3 mundos, puntos acumulados ----------
+// Puntos por puesto (8 corredores), estilo Mario Kart.
+const PLACE_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
+let gp = null;         // { worldIndex, totals: {id: puntos}, lastOrder, recorded }
+
+function startGrandPrix() {
+  const totals = {};
+  CHARACTERS.forEach((c) => { totals[c.id] = 0; });
+  gp = { worldIndex: 0, totals, lastOrder: null, recorded: false };
+}
+
+// Suma los puntos del mundo recién corrido (se llama una sola vez por carrera)
+function recordRaceResult(order) {
+  if (!gp || gp.recorded) return;
+  order.forEach((e, i) => {
+    gp.totals[e.id] = (gp.totals[e.id] || 0) + (PLACE_POINTS[i] || 0);
+  });
+  gp.lastOrder = order;
+  gp.recorded = true;
+}
+
+// Orden de parrilla para la próxima carrera (ids de delante hacia atrás).
+// Mundo 1: parrilla aleatoria (no siempre sale de primero).
+// Mundos 2 y 3: según el orden de llegada de la carrera anterior.
+function gridForCurrentRace() {
+  if (gp.lastOrder && gp.lastOrder.length) {
+    return gp.lastOrder.map((e) => e.id);
+  }
+  // aleatoria para la primera carrera
+  const ids = CHARACTERS.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = (Math.random() * (i + 1)) | 0;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  return ids;
+}
+
+// Ranking acumulado ordenado (de más a menos puntos)
+function gpRanking() {
+  return CHARACTERS
+    .map((c) => ({ character: c, points: gp.totals[c.id] || 0 }))
+    .sort((a, b) => b.points - a.points);
+}
 
 // ---------- MÚSICA DE FONDO (Octavio Mesa) ----------
 const bgMusic = new Audio(encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"));
@@ -310,18 +356,90 @@ function renderCharSelect() {
 function confirmCharacter() {
   selectedCharacter = CHARACTERS[charIndex];
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
+  startGrandPrix();           // arranca el Gran Premio de 3 mundos
+  showWorldIntro();
+}
+
+// ---------- WORLD INTRO (dinámica según el mundo del GP) ----------
+function showWorldIntro() {
+  const w = WORLDS[gp.worldIndex];
+  document.getElementById("worldintro-progress").textContent =
+    `MUNDO ${gp.worldIndex + 1} DE ${WORLDS.length}`;
+  document.getElementById("worldintro-title").textContent = w.name;
+  document.getElementById("worldintro-name").textContent = w.subtitle;
+  document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
   showScreen("worldintro");
 }
 
 // ---------- RACE ----------
 function startRace() {
+  setWorld(gp.worldIndex);    // fija el mundo activo antes de construir la pista
+  gp.recorded = false;
   showScreen("race");
   document.getElementById("race-message").textContent = "";
   const canvas = document.getElementById("race-canvas");
   if (currentRace) currentRace.stop();
-  currentRace = new Race(canvas, selectedCharacter);
+  const grid = gridForCurrentRace();
+  currentRace = new Race(canvas, selectedCharacter, (order) => recordRaceResult(order), grid);
   currentRace.start();
   startMusic(); // la canción arranca aquí, al iniciar la carrera
+}
+
+// ---------- STANDINGS (acumulado entre mundos) ----------
+function showStandings() {
+  const ranking = gpRanking();
+  const isLast = gp.worldIndex >= WORLDS.length - 1;
+  document.getElementById("standings-head").textContent =
+    `CLASIFICACIÓN · MUNDO ${gp.worldIndex + 1} DE ${WORLDS.length}`;
+  const listEl = document.getElementById("standings-list");
+  listEl.innerHTML = "";
+  ranking.forEach((e, i) => {
+    const me = e.character.id === selectedCharacter.id;
+    const row = document.createElement("div");
+    row.className = "standings-row" + (me ? " me" : "");
+    row.innerHTML =
+      `<span class="st-pos">${i + 1}º</span>` +
+      `<img src="${e.character.photo}" />` +
+      `<span class="st-name">${e.character.name}</span>` +
+      `<span class="st-pts">${e.points} pts</span>`;
+    listEl.appendChild(row);
+  });
+  document.getElementById("standings-hint").textContent =
+    isLast ? "ENTER para ver al CAMPEÓN" : "ENTER para el siguiente mundo";
+  showScreen("standings");
+}
+
+// ---------- CHAMPION (fin del Gran Premio) ----------
+function showChampion() {
+  const ranking = gpRanking();
+  const champ = ranking[0];
+  document.getElementById("champ-face").style.backgroundImage = `url(${champ.character.photo})`;
+  document.getElementById("champ-name").textContent = champ.character.name;
+  document.getElementById("champ-points").textContent = `${champ.points} puntos`;
+  const listEl = document.getElementById("champ-list");
+  listEl.innerHTML = "";
+  ranking.forEach((e, i) => {
+    const me = e.character.id === selectedCharacter.id;
+    const row = document.createElement("div");
+    row.className = "standings-row" + (me ? " me" : "") + (i === 0 ? " winner" : "");
+    row.innerHTML =
+      `<span class="st-pos">${i + 1}º</span>` +
+      `<img src="${e.character.photo}" />` +
+      `<span class="st-name">${e.character.name}</span>` +
+      `<span class="st-pts">${e.points} pts</span>`;
+    listEl.appendChild(row);
+  });
+  showScreen("champion");
+}
+
+// Avanza tras ver la clasificación: siguiente mundo o campeón final
+function advanceAfterStandings() {
+  if (gp.worldIndex >= WORLDS.length - 1) {
+    showChampion();
+  } else {
+    gp.worldIndex += 1;
+    showWorldIntro();
+  }
 }
 
 // ---------- INPUT GLOBAL ----------
@@ -369,11 +487,23 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "race":
-      // tras la meta, ENTER o ESC vuelven; durante la carrera ENTER no hace nada
-      if (e.code === "Escape" || (e.code === "Enter" && currentRace && currentRace.finished)) {
+      // tras la meta: ENTER/ESC pasan a la clasificación del Gran Premio
+      if (currentRace && currentRace.finished && (e.code === "Enter" || e.code === "Escape")) {
+        currentRace.stop();
+        showStandings();
+      } else if (e.code === "Escape") {
+        // abandonar la carrera en curso: vuelve a la intro de este mundo
         if (currentRace) currentRace.stop();
-        showScreen("worldintro");
+        showWorldIntro();
       }
+      break;
+
+    case "standings":
+      if (e.code === "Enter") advanceAfterStandings();
+      break;
+
+    case "champion":
+      if (e.code === "Enter" || e.code === "Escape") showScreen("title");
       break;
   }
 });

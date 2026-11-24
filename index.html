@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Carlos Mario 64</title>
-<link rel="stylesheet" href="style.css" />
+<link rel="stylesheet" href="style.css?v=9" />
 </head>
 <body>
   <div id="app">
@@ -47,10 +47,30 @@
 
     <!-- WORLD INTRO -->
     <section id="screen-worldintro" class="screen">
-      <h1 class="retro-title"><span class="title-text">MUNDO 1</span></h1>
-      <h2 class="world-name">CIRCUITO CARLOS MARIO</h2>
+      <div id="worldintro-progress" class="world-progress">MUNDO 1 DE 3</div>
+      <h1 class="retro-title"><span class="title-text" id="worldintro-title">MUNDO 1</span></h1>
+      <h2 class="world-name" id="worldintro-name">CIRCUITO CARLOS MARIO</h2>
       <div id="worldintro-face" class="selected-face big"></div>
       <div class="hint">Cargando carrera… pulsa ENTER</div>
+    </section>
+
+    <!-- STANDINGS (acumulado del Grand Prix entre mundos) -->
+    <section id="screen-standings" class="screen">
+      <div id="standings-head" class="standings-head">CLASIFICACIÓN · MUNDO 1 DE 3</div>
+      <div id="standings-list" class="standings-list"></div>
+      <div id="standings-hint" class="hint">ENTER para el siguiente mundo</div>
+    </section>
+
+    <!-- CHAMPION (campeón del Grand Prix) -->
+    <section id="screen-champion" class="screen">
+      <div class="champ-trophy">🏆</div>
+      <div class="champ-label">¡CAMPEÓN DEL GRAN PREMIO!</div>
+      <div id="champ-face" class="selected-face big champ"></div>
+      <div id="champ-name" class="champ-name">—</div>
+      <div id="champ-points" class="champ-points"></div>
+      <div id="champ-prize" class="champ-prize">🎖️ Se gana el premio y el número uno 🎖️</div>
+      <div id="champ-list" class="standings-list champ-standings"></div>
+      <div class="hint">ENTER / ESC para volver al inicio</div>
     </section>
 
     <!-- RACE SCREEN -->
@@ -79,9 +99,9 @@
   </div>
 
   <script src="js/vendor/three.min.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/track.js"></script>
-  <script src="js/race.js"></script>
-  <script src="js/main.js"></script>
+  <script src="js/data.js?v=9"></script>
+  <script src="js/track.js?v=9"></script>
+  <script src="js/race.js?v=9"></script>
+  <script src="js/main.js?v=9"></script>
 </body>
 </html>
