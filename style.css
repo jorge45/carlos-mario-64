@@ -365,3 +365,154 @@ html, body {
   text-shadow: 3px 3px 0 #000;
   pointer-events: none;
 }
+
+/* ---------- CAJA MÁGICA: poder en mano ---------- */
+#hud-item {
+  position: absolute;
+  top: 14px;
+  right: 50%;
+  transform: translateX(50%);
+  min-width: 70px;
+  height: 70px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 4px solid #ffe600;
+  border-radius: 14px;
+  box-shadow: 0 0 16px rgba(255, 230, 0, 0.6);
+}
+#hud-item.empty {
+  border-color: #666;
+  box-shadow: none;
+  opacity: 0.5;
+}
+#hud-item.ready { animation: itemPulse 0.5s ease-in-out infinite alternate; }
+@keyframes itemPulse { from { transform: translateX(50%) scale(1); } to { transform: translateX(50%) scale(1.08); } }
+#hud-item-img {
+  height: 54px;
+  width: auto;
+  image-rendering: auto;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.6));
+}
+#hud-item-name {
+  font-size: 0.85vw;
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fff;
+  text-shadow: 1px 1px 0 #000;
+  max-width: 120px;
+}
+#hud-item.empty #hud-item-name,
+#hud-item.empty #hud-item-img { display: none; }
+
+#powerup-announce {
+  position: absolute;
+  top: 28%;
+  width: 100%;
+  text-align: center;
+  font-size: 3.4vw;
+  font-weight: 900;
+  font-style: italic;
+  color: #fff;
+  text-shadow: 3px 3px 0 #000, 0 0 18px currentColor;
+  pointer-events: none;
+  opacity: 0;
+}
+#powerup-announce.show { animation: popPower 1.2s ease-out; }
+@keyframes popPower {
+  0% { opacity: 0; transform: scale(0.4); }
+  25% { opacity: 1; transform: scale(1.1); }
+  70% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+#ink-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    radial-gradient(circle at 30% 40%, rgba(20,20,40,0.95) 0 18%, transparent 24%),
+    radial-gradient(circle at 70% 55%, rgba(20,20,40,0.95) 0 20%, transparent 26%),
+    radial-gradient(circle at 50% 70%, rgba(20,20,40,0.9) 0 16%, transparent 22%),
+    radial-gradient(circle at 55% 30%, rgba(20,20,40,0.9) 0 14%, transparent 20%),
+    rgba(10,10,30,0.55);
+  transition: opacity 0.25s;
+}
+#ink-overlay.show { opacity: 1; }
+
+/* ---------- RAYO: destello de relámpago ---------- */
+#flash-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: #fff;
+}
+#flash-overlay.flash { animation: thunderFlash 0.9s steps(1) 1; }
+@keyframes thunderFlash {
+  0%   { opacity: 0; background: #fff; }
+  4%   { opacity: 0.9; background: #eaf2ff; }
+  10%  { opacity: 0.1; }
+  16%  { opacity: 0.85; background: #fff; }
+  24%  { opacity: 0; }
+  40%  { opacity: 0.6; background: #dfe9ff; }
+  52%  { opacity: 0; }
+  100% { opacity: 0; }
+}
+
+/* ---------- RESULTADOS FINALES ---------- */
+#race-results {
+  position: absolute;
+  inset: 0;
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: radial-gradient(ellipse at center, rgba(0,0,0,0.25), rgba(0,0,0,0.65));
+  z-index: 40;
+}
+#race-results.show { display: flex; animation: resIn 0.5s ease-out; }
+@keyframes resIn { from { opacity: 0; } to { opacity: 1; } }
+.results-head {
+  font-size: 2.4vw;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #fff;
+  text-shadow: 2px 2px 0 #000;
+}
+.results-place {
+  font-size: 5vw;
+  font-weight: 900;
+  font-style: italic;
+  color: #ffe600;
+  text-shadow: 3px 3px 0 #000, 0 0 24px rgba(255,230,0,0.6);
+  margin-bottom: 6px;
+}
+.results-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: rgba(0,0,0,0.5);
+  border: 3px solid #ffe600;
+  border-radius: 12px;
+  padding: 12px 20px;
+}
+.results-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.2vw;
+  font-weight: 800;
+  color: #fff;
+}
+.results-row.me { color: #3ea7ff; }
+.results-row .rr-pos { width: 2.2vw; text-align: right; font-style: italic; color: #ffe600; }
+.results-row img {
+  width: 2.4vw; height: 2.4vw; min-width: 30px; min-height: 30px;
+  object-fit: cover; border: 2px solid #7a5cff; border-radius: 4px; background: #000;
+}
+.results-hint { margin-top: 10px; font-size: 0.9vw; color: #cfe; opacity: 0.85; }

@@ -82,6 +82,158 @@ function playBump() {
 }
 window.playBump = playBump;
 
+// Sonido de recoger la caja mágica (chirp sintetizado, sin archivo)
+function playItem() {
+  const ctx = ensureSfx();
+  if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(0.3, t0 + 0.02);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.4);
+  g.connect(ctx.destination);
+  [660, 880, 1320].forEach((f, i) => {
+    const o = ctx.createOscillator();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(f, t0 + i * 0.07);
+    o.connect(g);
+    o.start(t0 + i * 0.07);
+    o.stop(t0 + i * 0.07 + 0.1);
+  });
+}
+window.playItem = playItem;
+
+// Ruido blanco reutilizable (para fuego y trueno)
+function noiseBurst(ctx, t0, dur, filterType, freq, gainVal) {
+  const n = Math.floor(ctx.sampleRate * dur);
+  const buf = ctx.createBuffer(1, n, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const flt = ctx.createBiquadFilter();
+  flt.type = filterType; flt.frequency.value = freq;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(gainVal, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  src.connect(flt).connect(g).connect(ctx.destination);
+  src.start(t0); src.stop(t0 + dur);
+}
+
+// Disparo de caparazón (pew descendente)
+function playShoot() {
+  const ctx = ensureSfx(); if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = "square";
+  o.frequency.setValueAtTime(880, t0);
+  o.frequency.exponentialRampToValueAtTime(180, t0 + 0.22);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.25, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.25);
+  o.connect(g).connect(ctx.destination);
+  o.start(t0); o.stop(t0 + 0.26);
+}
+window.playShoot = playShoot;
+
+// Bola de fuego (whoosh con crepitar)
+function playFire() {
+  const ctx = ensureSfx(); if (!ctx) return;
+  const t0 = ctx.currentTime;
+  noiseBurst(ctx, t0, 0.35, "bandpass", 1200, 0.35);
+  const o = ctx.createOscillator(); o.type = "sawtooth";
+  o.frequency.setValueAtTime(320, t0);
+  o.frequency.exponentialRampToValueAtTime(90, t0 + 0.3);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.2, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
+  o.connect(g).connect(ctx.destination);
+  o.start(t0); o.stop(t0 + 0.33);
+}
+window.playFire = playFire;
+
+// Trueno / rayo: clip real de relámpago (YouTube seg 1-3)
+const rayoSound = new Audio("sonidos/rayo.mp3");
+rayoSound.volume = 0.9;
+function playThunder() {
+  try { rayoSound.currentTime = 0; rayoSound.play().catch(() => {}); } catch (e) {}
+}
+window.playThunder = playThunder;
+
+// Sonido de arranque de carrera (YouTube seg 5-8)
+const startSound = new Audio("sonidos/inicio.mp3");
+startSound.volume = 0.95;
+function playRaceStart() {
+  try { startSound.currentTime = 0; startSound.play().catch(() => {}); } catch (e) {}
+}
+window.playRaceStart = playRaceStart;
+
+// Estrella: arpegio brillante tipo invencibilidad
+function playStar() {
+  const ctx = ensureSfx(); if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const notes = [523, 659, 784, 1047, 1319, 1568]; // Do-Mi-Sol-Do-Mi-Sol ascendente
+  notes.forEach((f, i) => {
+    const o = ctx.createOscillator(); o.type = "square";
+    const g = ctx.createGain();
+    const t = t0 + i * 0.09;
+    o.frequency.setValueAtTime(f, t);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.22, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18);
+    o.connect(g).connect(ctx.destination);
+    o.start(t); o.stop(t + 0.19);
+  });
+}
+window.playStar = playStar;
+
+// ---------- MOTOR: sonido continuo de carro acelerando ----------
+let engine = null;
+function startEngine() {
+  const ctx = ensureSfx(); if (!ctx || engine) return;
+  const osc1 = ctx.createOscillator(); osc1.type = "sawtooth";
+  const osc2 = ctx.createOscillator(); osc2.type = "square"; osc2.detune.value = -8;
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 700;
+  const g = ctx.createGain(); g.gain.value = 0.0001;
+  osc1.connect(lp); osc2.connect(lp); lp.connect(g); g.connect(ctx.destination);
+  osc1.start(); osc2.start();
+  g.gain.setTargetAtTime(0.025, ctx.currentTime, 0.3); // fade in (volumen más bajo)
+  engine = { ctx, osc1, osc2, lp, g };
+}
+function setEngineLevel(pct) {
+  if (!engine) return;
+  pct = Math.max(0, Math.min(1, pct));
+  const t = engine.ctx.currentTime;
+  const f = 55 + pct * 150;                 // rpm sube con la velocidad
+  engine.osc1.frequency.setTargetAtTime(f, t, 0.08);
+  engine.osc2.frequency.setTargetAtTime(f * 0.5, t, 0.08);
+  engine.lp.frequency.setTargetAtTime(500 + pct * 1700, t, 0.1);
+  engine.g.gain.setTargetAtTime(0.02 + pct * 0.03, t, 0.1); // volumen más bajo
+}
+function stopEngine() {
+  if (!engine) return;
+  const e = engine; engine = null;
+  e.g.gain.setTargetAtTime(0.0001, e.ctx.currentTime, 0.15);
+  setTimeout(() => { try { e.osc1.stop(); e.osc2.stop(); } catch (_) {} }, 400);
+}
+window.startEngine = startEngine;
+window.setEngineLevel = setEngineLevel;
+window.stopEngine = stopEngine;
+
+// Activar poder (zap ascendente)
+function playPowerUse() {
+  const ctx = ensureSfx(); if (!ctx) return;
+  const t0 = ctx.currentTime;
+  const o = ctx.createOscillator(); o.type = "triangle";
+  o.frequency.setValueAtTime(300, t0);
+  o.frequency.exponentialRampToValueAtTime(1200, t0 + 0.18);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.2, t0);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.22);
+  o.connect(g).connect(ctx.destination);
+  o.start(t0); o.stop(t0 + 0.23);
+}
+window.playPowerUse = playPowerUse;
+
 // precalienta el AudioContext (para el golpe) con la primera interacción
 window.addEventListener("pointerdown", ensureSfx);
 window.addEventListener("keydown", ensureSfx);
@@ -115,6 +267,8 @@ function showScreen(name) {
   if (name !== "select") stopCharVoice();
   // la canción de fondo solo suena en la carrera
   if (name !== "race") stopMusic();
+  // el motor solo suena en la carrera
+  if (name !== "race") stopEngine();
 }
 
 // ---------- MODE SELECT ----------
@@ -215,7 +369,8 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "race":
-      if (e.code === "Escape") {
+      // tras la meta, ENTER o ESC vuelven; durante la carrera ENTER no hace nada
+      if (e.code === "Escape" || (e.code === "Enter" && currentRace && currentRace.finished)) {
         if (currentRace) currentRace.stop();
         showScreen("worldintro");
       }

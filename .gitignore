@@ -1,2 +1,16 @@
 .DS_Store
 node_modules/
+
+# Imágenes de referencia / scratch en la raíz (no las usa el juego)
+/10122509_SCR01.avif
+/Mario-Kart-64-screenshot-1-650x488*.png
+/caja.webp
+/cajapoderes.jpeg
+/carros.webp
+/circuito2.*
+/fondo.jpg
+/images*.jpeg
+/persona.avif
+/persona.jpg
+/podeeres.jpg
+/poderes.webp

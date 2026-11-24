@@ -34,6 +34,17 @@ class Race {
     this.INTRO_BACK = 1.6;
     this.LIGHT_STEP = 1.0;   // duración de cada luz del semáforo
 
+    // ---- Caja mágica / poderes ----
+    this.heldPower = null;      // poder que lleva el jugador (uno a la vez)
+    this.boost = 0;            // temporizador de champiñón turbo
+    this.star = 0;             // temporizador de superestrella (invencible)
+    this.playerSpin = 0;       // temporizador de trompo al recibir impacto
+    this.playerSpinAngle = 0;
+    this.finishTime = 0;       // tiempo transcurrido en la cámara de resultados
+    this.projectiles = [];     // caparazones / bolas de fuego en vuelo
+    this.bananas = [];         // plátanos sobre la pista
+    this._usePrev = false;     // detección de pulsación de la tecla de uso
+
     this.keys = {};
     this._onKeyDown = (e) => { this.keys[e.code] = true; };
     this._onKeyUp = (e) => { this.keys[e.code] = false; };
@@ -42,6 +53,7 @@ class Race {
     this._initThree();
     this._buildWorld();
     this._buildRacers();
+    this._buildItemBoxes();
     this._buildHUD();
   }
 
@@ -389,7 +401,7 @@ class Race {
         lateral: col === 0 ? -5 : 5,
         laps: 0,
         speed: 0,
-        skill: 1.0 + Math.random() * 0.16,    // todos >= jugador; algunos bastante más rápidos
+        skill: 1.1 + Math.random() * 0.22,    // todos más rápidos que el jugador; la carrera es dura
         phase: Math.random() * Math.PI * 2,
         wobble: Math.random() * Math.PI * 2,
         bumpTimer: 0,
@@ -691,6 +703,394 @@ class Race {
     return tex;
   }
 
+  // ---------------- Cajas mágicas (Aguardiente Amarillo) ----------------
+  _buildItemBoxes() {
+    // Textura de la caja (imagen con fondo recortado) en un billboard flotante
+    const tex = new THREE.TextureLoader().load("assets/ui/caja.png");
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.maxAniso;
+    this.itemTex = tex;
+
+    // Texturas de los poderes (iconos estilo Mario Kart con fondo recortado)
+    const loader = new THREE.TextureLoader();
+    this.powerTex = {};
+    ["verde", "rojo", "azul", "fuego", "platano", "turbo", "estrella", "rayo", "blooper"].forEach((id) => {
+      const t = loader.load(`assets/ui/powers/${id}.png`);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = this.maxAniso;
+      this.powerTex[id] = t;
+    });
+    // Textura de llama para la bola de fuego (gradiente radial, additivo)
+    this.fireTex = this._fireTexture();
+
+    this.items = [];
+    // Filas de 3 cajas en varios tramos de la pista (como en Mario Kart)
+    const spots = [0.12, 0.28, 0.44, 0.60, 0.76, 0.92];
+    const lanes = [-6, 0, 6];
+    for (const u of spots) {
+      for (const lat of lanes) {
+        const mat = new THREE.SpriteMaterial({
+          map: tex, transparent: true, depthWrite: false,
+        });
+        const sprite = new THREE.Sprite(mat);
+        sprite.scale.set(3.0, 5.8, 1); // proporción alta de la cajita
+        const f = trackFrame(u);
+        sprite.position.set(f.pos.x + f.normal.x * lat, 3.4, f.pos.z + f.normal.z * lat);
+        this.scene.add(sprite);
+        this.items.push({ sprite, u, lateral: lat, active: true, respawn: 0, bob: Math.random() * Math.PI * 2 });
+      }
+    }
+  }
+
+  _fireTexture() {
+    const t = this._canvasTexture((g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2;
+      const grad = g.createRadialGradient(cx, cy, 2, cx, cy, w / 2);
+      grad.addColorStop(0, "rgba(255,255,220,1)");
+      grad.addColorStop(0.3, "rgba(255,210,70,0.95)");
+      grad.addColorStop(0.6, "rgba(255,110,20,0.85)");
+      grad.addColorStop(1, "rgba(200,30,0,0)");
+      g.fillStyle = grad;
+      g.beginPath(); g.arc(cx, cy, w / 2, 0, Math.PI * 2); g.fill();
+    }, 128, 128);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+
+  _updateItems(dt) {
+    for (const it of this.items) {
+      // respawn tras recogerla
+      if (!it.active) {
+        it.respawn -= dt;
+        if (it.respawn <= 0) { it.active = true; it.sprite.visible = true; }
+        else { it.sprite.visible = false; continue; }
+      }
+      // posición sobre la pista + bob flotante
+      it.bob += dt * 3;
+      const f = trackFrame(it.u);
+      const x = f.pos.x + f.normal.x * it.lateral;
+      const z = f.pos.z + f.normal.z * it.lateral;
+      it.sprite.position.set(x, 3.4 + Math.sin(it.bob) * 0.4, z);
+      it.sprite.material.rotation = Math.sin(it.bob * 0.5) * 0.25;
+
+      // ¿el jugador la toca? (solo si no lleva poder)
+      if (this.heldPower == null && this.playerXZ) {
+        const dx = x - this.playerXZ.x, dz = z - this.playerXZ.z;
+        if (dx * dx + dz * dz < 16) { // radio ~4
+          it.active = false; it.respawn = 4.5; it.sprite.visible = false;
+          this._givePower();
+        }
+      }
+      // ¿la toca un rival que no lleva poder? (los rivales también cogen cajas)
+      if (it.active) {
+        for (const r of this.rivals) {
+          if (r.heldPower || !r.xz) continue;
+          const dx = x - r.xz.x, dz = z - r.xz.z;
+          if (dx * dx + dz * dz < 16) {
+            it.active = false; it.respawn = 4.5; it.sprite.visible = false;
+            this._giveRivalPower(r);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  // Elige un poder al azar y lo pone en la mano del jugador
+  _givePower() {
+    const p = POWERS[(Math.random() * POWERS.length) | 0];
+    this.heldPower = p;
+    this._updateItemHUD();
+    this._announcePower(p);
+    if (window.playItem) window.playItem();
+  }
+
+  // Da un poder a un rival (pool ofensivo) y programa cuándo lo usará
+  _giveRivalPower(r) {
+    // pool muy ofensivo: abundan los caparazones teledirigidos (rojo/azul)
+    // para castigar a quien va de primero
+    const pool = ["rojo", "rojo", "azul", "azul", "verde", "turbo", "turbo", "fuego", "platano", "blooper"];
+    const id = pool[(Math.random() * pool.length) | 0];
+    r.heldPower = POWERS.find((p) => p.id === id);
+    r.useTimer = 0.4 + Math.random() * 1.2;   // lo usan rápido
+  }
+
+  // Un rival usa su poder
+  _rivalUseItem(r) {
+    const p = r.heldPower;
+    r.heldPower = null;
+    const prog = r.progress ?? (r.laps + r.u);
+    switch (p.id) {
+      case "turbo":   r.boost = Math.max(r.boost || 0, 1.8); break;
+      case "platano": this._dropBananaAt(r.u - 5 / TRACK_LENGTH, r.lateral, r); break;
+      case "blooper": this._castBlooper(r); break;
+      case "verde":   this._launchShellFrom("verde", r, null); break;
+      case "fuego":   this._launchShellFrom("fuego", r, null); break;
+      case "rojo":    this._launchShellFrom("rojo", r, this._pickTargetAhead(prog, r)); break;
+      case "azul":    this._launchShellFrom("azul", r, this._pickLeader(r)); break;
+    }
+  }
+
+  _announcePower(p) {
+    const el = document.getElementById("powerup-announce");
+    if (!el) return;
+    el.textContent = `${p.emoji} ${p.name}`;
+    el.style.color = p.color;
+    el.classList.remove("show");
+    void el.offsetWidth; // reinicia la animación
+    el.classList.add("show");
+  }
+
+  _updateItemHUD() {
+    const box = document.getElementById("hud-item");
+    const img = document.getElementById("hud-item-img");
+    const nm = document.getElementById("hud-item-name");
+    if (!box) return;
+    if (this.heldPower) {
+      box.classList.remove("empty");
+      box.classList.add("ready");
+      img.src = `assets/ui/powers/${this.heldPower.id}.png`;
+      nm.textContent = this.heldPower.name;
+    } else {
+      box.classList.add("empty");
+      box.classList.remove("ready");
+      img.removeAttribute("src");
+      nm.textContent = "";
+    }
+  }
+
+  // Usa el poder en mano (tecla Espacio / Shift)
+  _useItem() {
+    const p = this.heldPower;
+    if (!p) return;
+    this.heldPower = null;
+    this._updateItemHUD();
+
+    switch (p.id) {
+      case "turbo":    this.boost = Math.max(this.boost, 1.8); this.speed = Math.max(this.speed, MAX_SPEED * 1.15); if (window.playPowerUse) window.playPowerUse(); break;
+      case "estrella": this.star = 7.0; this.boost = Math.max(this.boost, 7.0); if (window.playStar) window.playStar(); break;
+      case "rayo":     this._castLightning("player"); break;
+      case "blooper":  this._castBlooper("player"); break;
+      case "platano":  this._dropBanana(); if (window.playPowerUse) window.playPowerUse(); break;
+      case "verde":    this._launchShell("verde"); break;
+      case "rojo":     this._launchShell("rojo"); break;
+      case "azul":     this._launchShell("azul"); break;
+      case "fuego":    this._launchShell("fuego"); this._launchShell("fuego", 4); this._launchShell("fuego", -4); break;
+    }
+  }
+
+  // RAYO: relámpago en pantalla, trueno y encoge/ralentiza a todos menos al lanzador
+  _castLightning(caster) {
+    const fl = document.getElementById("flash-overlay");
+    if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
+    if (window.playThunder) window.playThunder();
+    for (const r of this.rivals) {
+      if (r === caster) continue;
+      r.shrink = 6.0; r.slow = Math.max(r.slow || 0, 4.0);
+    }
+    if (caster !== "player") { this.speed *= 0.5; this.boost = 0; } // al jugador también lo pega
+    const el = document.getElementById("powerup-announce");
+    if (el) { el.textContent = "⚡ ¡RAYO!"; el.style.color = "#f1c40f"; el.classList.remove("show"); void el.offsetWidth; el.classList.add("show"); }
+  }
+
+  // BLOOPER: tinta a quien va delante del lanzador
+  _castBlooper(caster) {
+    const cp = caster === "player" ? (this.lap - 1) + this.u : (caster.progress ?? caster.laps + caster.u);
+    for (const r of this.rivals) {
+      if (r === caster) continue;
+      const rp = r.progress ?? (r.laps + r.u);
+      if (rp > cp) r.slow = Math.max(r.slow || 0, 3.0);
+    }
+    const ink = document.getElementById("ink-overlay");
+    const pp = (this.lap - 1) + this.u;
+    if (caster !== "player" && pp > cp) {
+      // el jugador va delante del rival lanzador -> tinta en SU pantalla
+      if (ink) { ink.classList.add("show"); setTimeout(() => ink.classList.remove("show"), 1600); }
+      this.speed *= 0.8;
+    } else if (caster === "player") {
+      if (ink) { ink.classList.add("show"); setTimeout(() => ink.classList.remove("show"), 700); }
+      if (window.playPowerUse) window.playPowerUse();
+    }
+  }
+
+  // PLÁTANO: suelta una trampa detrás del jugador
+  _dropBanana() {
+    this._dropBananaAt(this.u - 6 / TRACK_LENGTH, this.lateral, "player");
+  }
+
+  _dropBananaAt(u, lateral, owner) {
+    const mat = new THREE.SpriteMaterial({ map: this.powerTex.platano, transparent: true, depthWrite: false });
+    const mesh = new THREE.Sprite(mat);
+    mesh.scale.set(2.4, 2.4, 1);
+    this.scene.add(mesh);
+    this.bananas.push({ mesh, u, lateral, owner, life: 18, arm: 0.5 });
+  }
+
+  // Lanza caparazón / bola de fuego del jugador
+  _launchShell(kind, latOffset = 0) {
+    let target = null;
+    if (kind === "rojo") target = this._pickTargetAhead((this.lap - 1) + this.u, "player");
+    if (kind === "azul") target = this._pickLeader("player");
+    this._launchShellFrom(kind, "player", target, latOffset);
+  }
+
+  // Lanza un proyectil desde cualquier corredor (owner = "player" o un rival)
+  _launchShellFrom(kind, owner, target, latOffset = 0) {
+    const isFire = kind === "fuego";
+    const mat = isFire
+      ? new THREE.SpriteMaterial({ map: this.fireTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
+      : new THREE.SpriteMaterial({ map: this.powerTex[kind], transparent: true, depthWrite: false });
+    const mesh = new THREE.Sprite(mat);
+    mesh.scale.set(2.4, 2.4, 1);
+    this.scene.add(mesh);
+
+    const originU = owner === "player" ? this.u : owner.u;
+    const originLat = owner === "player" ? this.lateral : owner.lateral;
+    this.projectiles.push({
+      kind, owner, mesh, target,
+      u: originU + 2 / TRACK_LENGTH,
+      lateral: originLat + latOffset,
+      speed: MAX_SPEED * (kind === "azul" ? 1.9 : 1.6),
+      life: isFire ? 3.0 : 6.0,
+    });
+    if (isFire) { if (window.playFire) window.playFire(); }
+    else { if (window.playShoot) window.playShoot(); }
+  }
+
+  // El corredor (rival o jugador) delante más cercano al progreso dado
+  _pickTargetAhead(prog, owner) {
+    let best = null, bestGap = Infinity;
+    if (owner !== "player" && this.playerXZ) {
+      const gap = ((this.lap - 1) + this.u) - prog;
+      if (gap > 0 && gap < bestGap) { bestGap = gap; best = "player"; }
+    }
+    for (const r of this.rivals) {
+      if (r === owner) continue;
+      const rp = r.progress ?? (r.laps + r.u);
+      const gap = rp - prog;
+      if (gap > 0 && gap < bestGap) { bestGap = gap; best = r; }
+    }
+    return best;
+  }
+
+  _pickLeader(owner) {
+    let best = null, bestProg = -Infinity;
+    if (owner !== "player") {
+      const pp = (this.lap - 1) + this.u;
+      if (pp > bestProg) { bestProg = pp; best = "player"; }
+    }
+    for (const r of this.rivals) {
+      if (r === owner) continue;
+      const rp = r.progress ?? (r.laps + r.u);
+      if (rp > bestProg) { bestProg = rp; best = r; }
+    }
+    return best;
+  }
+
+  _spinOut(r, duration) {
+    r.spin = Math.max(r.spin || 0, duration);
+    r.speed *= 0.2;
+    r.bumpTimer = Math.max(r.bumpTimer || 0, 0.3);
+  }
+
+  // El jugador recibe un impacto (gira y frena); invencible con estrella
+  _hitPlayer(spinDur) {
+    if (this.star > 0) return false;
+    this.speed *= 0.3;
+    this.shake = Math.max(this.shake, 0.35);
+    this.playerSpin = Math.max(this.playerSpin || 0, spinDur);
+    if (window.playBump) window.playBump();
+    return true;
+  }
+
+  _updateProjectiles(dt) {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.life -= dt;
+
+      // homing: ajusta lateral hacia el objetivo (rival o jugador)
+      if ((p.kind === "rojo" || p.kind === "azul") && p.target) {
+        const tl = p.target === "player" ? this.lateral : p.target.lateral;
+        if (tl != null) p.lateral += (tl - p.lateral) * Math.min(1, dt * 3);
+      }
+      p.u += (p.speed * dt) / TRACK_LENGTH;
+
+      const f = trackFrame(p.u);
+      const x = f.pos.x + f.normal.x * p.lateral;
+      const z = f.pos.z + f.normal.z * p.lateral;
+      p.mesh.position.set(x, 1.4, z);
+
+      // la bola de fuego parpadea y gira
+      if (p.kind === "fuego") {
+        p.mesh.material.rotation += dt * 12;
+        const s = 2.2 + Math.sin(p.life * 28) * 0.5;
+        p.mesh.scale.set(s, s, 1);
+      }
+
+      // colisión: todos menos el dueño
+      let hit = false;
+      if (p.owner !== "player" && this.playerXZ) {
+        const dx = this.playerXZ.x - x, dz = this.playerXZ.z - z;
+        if (dx * dx + dz * dz < 9 && this._hitPlayer(p.kind === "azul" ? 1.4 : 1.0)) hit = true;
+      }
+      if (!hit) {
+        for (const r of this.rivals) {
+          if (r === p.owner || !r.xz) continue;
+          const dx = r.xz.x - x, dz = r.xz.z - z;
+          if (dx * dx + dz * dz < 9) {
+            this._spinOut(r, p.kind === "azul" ? 2.0 : 1.3);
+            if (window.playBump) window.playBump();
+            hit = true;
+            break;
+          }
+        }
+      }
+
+      if (hit || p.life <= 0) {
+        this.scene.remove(p.mesh);
+        this.projectiles.splice(i, 1);
+      }
+    }
+  }
+
+  _updateBananas(dt) {
+    for (let i = this.bananas.length - 1; i >= 0; i--) {
+      const b = this.bananas[i];
+      b.life -= dt;
+      if (b.arm > 0) b.arm -= dt;
+      const f = trackFrame(b.u);
+      const x = f.pos.x + f.normal.x * b.lateral;
+      const z = f.pos.z + f.normal.z * b.lateral;
+      b.mesh.position.set(x, 1.1, z);
+      b.mesh.material.rotation += dt * 1.5;
+
+      let hit = false;
+      if (b.arm <= 0) { // armado: ya puede golpear (evita reventar al instante)
+        if (b.owner !== "player" && this.playerXZ) {
+          const dx = this.playerXZ.x - x, dz = this.playerXZ.z - z;
+          if (dx * dx + dz * dz < 6.25 && this._hitPlayer(1.0)) hit = true;
+        }
+        if (!hit) {
+          for (const r of this.rivals) {
+            if (r === b.owner || !r.xz) continue;
+            const dx = r.xz.x - x, dz = r.xz.z - z;
+            if (dx * dx + dz * dz < 6.25) {
+              this._spinOut(r, 1.2);
+              if (window.playBump) window.playBump();
+              hit = true;
+              break;
+            }
+          }
+        }
+      }
+      if (hit || b.life <= 0) {
+        this.scene.remove(b.mesh);
+        this.bananas.splice(i, 1);
+      }
+    }
+  }
+
   // ---------------- HUD ----------------
   _buildHUD() {
     this.hud = {
@@ -733,6 +1133,12 @@ class Race {
     this.running = true;
     this.lastTs = performance.now();
     this.hud.message.textContent = "";
+    this.heldPower = null;
+    this._updateItemHUD();
+    // limpia overlays de una carrera anterior
+    document.getElementById("race-results")?.classList.remove("show");
+    document.getElementById("ink-overlay")?.classList.remove("show");
+    document.getElementById("flash-overlay")?.classList.remove("flash");
     this.phase = "introFront";
     this.phaseTime = 0;
     this._placeRacers();
@@ -749,6 +1155,9 @@ class Race {
     window.removeEventListener("keydown", this._onKeyDown);
     window.removeEventListener("keyup", this._onKeyUp);
     window.removeEventListener("resize", this._resizeHandler);
+    document.getElementById("race-results")?.classList.remove("show");
+    document.getElementById("ink-overlay")?.classList.remove("show");
+    document.getElementById("flash-overlay")?.classList.remove("flash");
     if (this.renderer) this.renderer.dispose();
   }
 
@@ -781,13 +1190,86 @@ class Race {
     if (!this.finished) {
       this.raceTime += dt;
       this._updatePlayer(dt);
+
+      // usar el poder en mano (Espacio o Shift), detectando el flanco de pulsación
+      const useKey = this.keys["Space"] || this.keys["ShiftLeft"] || this.keys["ShiftRight"];
+      if (useKey && !this._usePrev) this._useItem();
+      this._usePrev = useKey;
+    } else {
+      this._coastPlayer(dt);   // tras la meta el jugador sigue rodando (no se frena)
     }
+
+    // temporizadores de estado del jugador
+    if (this.boost > 0) this.boost -= dt;
+    if (this.star > 0) this.star -= dt;
+    if (this.playerSpin > 0) { this.playerSpin -= dt; this.playerSpinAngle = (this.playerSpinAngle || 0) + dt * 16; }
+    else this.playerSpinAngle = 0;
+
+    // sonido del motor según la velocidad del jugador
+    if (window.setEngineLevel) window.setEngineLevel(this.speed / MAX_SPEED);
+
     this._updateRivals(dt);
+    if (this.phase === "racing" && !this.finished) this._updateAggression(dt);
     this._placeRacers();
+    this._updateItems(dt);
+    this._updateProjectiles(dt);
+    this._updateBananas(dt);
     this._handleCollisions();
     if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 3);
-    this._updateCamera(0.14);
+
+    if (this.phase === "finished") {
+      this.finishTime += dt;
+      this._updateFinishCamera();   // cámara cinematográfica girando
+    } else {
+      this._updateCamera(0.14);
+    }
     this._updateHUD();
+  }
+
+  // Tras cruzar la meta: el kart sigue en marcha (crucero) y se centra
+  _coastPlayer(dt) {
+    this.speed += (MAX_SPEED * 0.72 - this.speed) * Math.min(1, dt * 0.8);
+    this.lateral += (0 - this.lateral) * Math.min(1, dt * 1.5);
+    this.heading += (0 - this.heading) * Math.min(1, dt * 6);
+    this.u += (this.speed * dt) / TRACK_LENGTH;
+    if (this.u >= 1) this.u -= 1;
+  }
+
+  // Cámara de resultados: orbita alrededor del kart mostrando todos los ángulos
+  _updateFinishCamera() {
+    const px = this.playerKart.group.position.x;
+    const pz = this.playerKart.group.position.z;
+    const t = this.finishTime;
+    const ang = t * 1.0;                 // giro continuo (frente, lados, atrás)
+    const dist = 12;
+    const h = 4.5 + Math.sin(t * 0.7) * 2.5;
+    this.camera.position.set(px + Math.cos(ang) * dist, h, pz + Math.sin(ang) * dist);
+    this.camera.lookAt(px, 2.2, pz);
+  }
+
+  // Panel de resultados finales
+  _showResults() {
+    const panel = document.getElementById("race-results");
+    if (!panel) return;
+    const ranking = this.rivals.map((r) => ({ r, progress: r.progress ?? (r.laps + r.u) }));
+    ranking.push({ player: true, progress: this.totalLaps });   // el jugador acaba de completar las vueltas
+    ranking.sort((a, b) => b.progress - a.progress);
+
+    let place = 1;
+    const listEl = document.getElementById("results-list");
+    listEl.innerHTML = "";
+    ranking.forEach((e, i) => {
+      const row = document.createElement("div");
+      row.className = "results-row" + (e.player ? " me" : "");
+      const face = e.player ? this.character.photo : e.r.character.photo;
+      const name = e.player ? this.character.name : e.r.character.name;
+      row.innerHTML = `<span class="rr-pos">${i + 1}º</span><img src="${face}" /><span>${name}</span>`;
+      listEl.appendChild(row);
+      if (e.player) place = i + 1;
+    });
+    const placeEl = document.getElementById("results-place");
+    placeEl.textContent = `${place}º LUGAR`;
+    panel.classList.add("show");
   }
 
   // Colisiones arcade: "pum" al golpear (un solo impulso), se separan y frenan
@@ -802,14 +1284,20 @@ class Race {
       if (d > 0.001 && d < R) {
         const overlap = R - d;
         const dir = Math.sign(this.lateral - r.lateral) || (Math.random() < 0.5 ? -1 : 1);
-        this.lateral += dir * overlap * 0.5;   // separación (cada frame)
-        r.lateral -= dir * overlap * 0.5;
-        if (!r.hitPlayer) {                      // solo en el instante del golpe
-          this.speed *= 0.5;                     // frena de verdad: toca re-arrancar
-          r.speed *= 0.55;
-          r.bumpTimer = 0.5;
-          this.shake = 0.12;                     // vibración sutil, un toque
-          if (window.playBump) window.playBump();
+        if (this.star > 0) {
+          // SUPERESTRELLA: el jugador no frena, el rival sale girando
+          r.lateral -= dir * overlap;
+          if (!r.hitPlayer) { this._spinOut(r, 1.4); this.shake = 0.1; if (window.playBump) window.playBump(); }
+        } else {
+          this.lateral += dir * overlap * 0.5;   // separación (cada frame)
+          r.lateral -= dir * overlap * 0.5;
+          if (!r.hitPlayer) {                      // solo en el instante del golpe
+            this.speed *= 0.5;                     // frena de verdad: toca re-arrancar
+            r.speed *= 0.55;
+            r.bumpTimer = 0.5;
+            this.shake = 0.12;                     // vibración sutil, un toque
+            if (window.playBump) window.playBump();
+          }
         }
         r.hitPlayer = true;
       } else {
@@ -887,6 +1375,8 @@ class Race {
         this._setStartLights(3);                       // verde -> ¡arranca!
         this.phase = "racing";
         this.started = true;
+        if (window.playRaceStart) window.playRaceStart();  // audio de arranque
+        if (window.startEngine) window.startEngine();       // motor de los carros
         this.hud.message.textContent = "¡YA!";
         setTimeout(() => { if (!this.finished) this.hud.message.textContent = ""; }, 700);
         setTimeout(() => { if (this.startLights) this.startLights.visible = false; }, 500);
@@ -908,10 +1398,13 @@ class Race {
     const left = this.keys["ArrowLeft"] || this.keys["KeyA"];
     const right = this.keys["ArrowRight"] || this.keys["KeyD"];
 
-    const offRoad = Math.abs(this.lateral) > ROAD_HALF;
-    const maxSpeed = offRoad ? OFFROAD_MAX : MAX_SPEED;
+    const boosting = this.boost > 0 || this.star > 0;
+    const offRoad = Math.abs(this.lateral) > ROAD_HALF && !boosting; // la estrella/turbo pasa por fuera
+    let maxSpeed = offRoad ? OFFROAD_MAX : MAX_SPEED;
+    if (boosting) maxSpeed = MAX_SPEED * 1.5;
 
-    if (accel) this.speed += ACCEL * dt;
+    if (boosting) this.speed += ACCEL * 1.6 * dt;
+    else if (accel) this.speed += ACCEL * dt;
     else if (brake) this.speed -= BRAKE * dt;
     else this.speed -= ACCEL * 0.45 * dt;
     if (offRoad && this.speed > OFFROAD_MAX) this.speed -= OFFROAD_DECEL * dt;
@@ -940,20 +1433,36 @@ class Race {
       if (this.lap > this.totalLaps) {
         this.finished = true;
         this.lap = this.totalLaps;
+        this.phase = "finished";
+        this.finishTime = 0;
         this.hud.message.textContent = "¡META!";
+        setTimeout(() => { if (this.finished) this.hud.message.textContent = ""; }, 1200);
+        this._showResults();
       }
     }
   }
 
   _updateRivals(dt) {
+    const playerProg = (this.lap - 1) + this.u;
     for (const r of this.rivals) {
-      // velocidad objetivo = igual tope que el jugador, pero frenando en curvas
+      // velocidad objetivo = más alta que el jugador, pero frenando en curvas
       const f0 = trackFrame(r.u);
       const f1 = trackFrame(r.u + 0.004);
       const curve = Math.abs(f1.tangent.clone().sub(f0.tangent).dot(f0.normal));
       const curveSlow = Math.max(0.92, 1 - curve * 4); // casi no frenan en curva
       let target = MAX_SPEED * r.skill * curveSlow;
+
+      // "goma elástica": el rival que va detrás del jugador acelera para
+      // alcanzarlo; el que va muy adelante se modera. Carrera siempre peleada.
+      const behind = playerProg - (r.progress ?? (r.laps + r.u));
+      const rubber = 1 + Math.max(-0.10, Math.min(0.40, behind * 0.9));
+      target *= rubber;
       if (r.bumpTimer > 0) { r.bumpTimer -= dt; target *= 0.45; }
+      // efectos de poderes
+      if (r.spin > 0)   { r.spin -= dt;   target *= 0.15; r.spinAngle = (r.spinAngle || 0) + dt * 14; }
+      if (r.slow > 0)   { r.slow -= dt;   target *= 0.5; }
+      if (r.shrink > 0) { r.shrink -= dt; target *= 0.75; }
+      if (r.boost > 0)  { r.boost -= dt;  target *= 1.45; }
 
       // acelera/frena hacia el objetivo (misma dinámica que el jugador)
       if (r.speed < target) r.speed = Math.min(target, r.speed + ACCEL * dt);
@@ -968,7 +1477,38 @@ class Race {
       r.u += (r.speed * dt) / TRACK_LENGTH;
       if (r.u >= 1) { r.u -= 1; r.laps += 1; }
       r.progress = r.laps + r.u;
+
+      // el rival usa su poder cuando vence su temporizador
+      if (r.heldPower) {
+        r.useTimer -= dt;
+        if (r.useTimer <= 0) this._rivalUseItem(r);
+      }
     }
+  }
+
+  // Al que va de PRIMERO siempre le tiran durísimo: cada pocos segundos un
+  // rival que va detrás del líder le lanza un caparazón teledirigido.
+  _updateAggression(dt) {
+    this._aggroTimer = (this._aggroTimer ?? 2.0) - dt;
+    if (this._aggroTimer > 0) return;
+    this._aggroTimer = 1.8 + Math.random() * 1.8;   // ataque al líder cada ~2-4s
+
+    // ¿quién va de primero? (jugador o algún rival)
+    const playerProg = (this.lap - 1) + this.u;
+    let leader = "player", leaderProg = playerProg;
+    for (const r of this.rivals) {
+      const rp = r.progress ?? (r.laps + r.u);
+      if (rp > leaderProg) { leaderProg = rp; leader = r; }
+    }
+
+    // sólo disparan los rivales que van por detrás del líder
+    const shooters = this.rivals.filter(
+      (r) => r !== leader && (r.progress ?? (r.laps + r.u)) < leaderProg && !r.spin
+    );
+    if (!shooters.length) return;
+    const shooter = shooters[(Math.random() * shooters.length) | 0];
+    const kind = Math.random() < 0.35 ? "azul" : "rojo";  // azul = castigo seguro al líder
+    this._launchShellFrom(kind, shooter, leader);
   }
 
   _placeRacers() {
@@ -978,8 +1518,12 @@ class Race {
     const pz = pf.pos.z + pf.normal.z * this.lateral;
     this.playerKart.group.position.set(px, 0, pz);
     const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
-    this.playerKart.group.rotation.y = yaw;
+    // trompo al recibir un impacto
+    this.playerKart.group.rotation.y = yaw + (this.playerSpin > 0 ? (this.playerSpinAngle || 0) : 0);
     this.playerKart.group.rotation.z = -this.heading;
+    // destello de la superestrella (invencible)
+    const starScl = this.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
+    this.playerKart.group.scale.setScalar(starScl);
     for (const w of this.playerKart.wheels) w.rotation.x += this.speed * 0.03;
     this.playerPos = pf;
     this.playerXZ = { x: px, z: pz };
@@ -990,7 +1534,9 @@ class Race {
       const x = f.pos.x + f.normal.x * r.lateral;
       const z = f.pos.z + f.normal.z * r.lateral;
       r.kart.group.position.set(x, 0, z);
-      r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+      r.kart.group.rotation.y = Math.atan2(f.tangent.x, f.tangent.z) + (r.spin > 0 ? (r.spinAngle || 0) : 0);
+      const scl = r.shrink > 0 ? 0.5 : 1;
+      r.kart.group.scale.setScalar(scl);
       for (const w of r.kart.wheels) w.rotation.x += r.speed * 0.03;
       r.xz = { x, z };
     }
