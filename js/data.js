@@ -11,14 +11,16 @@ const CHARACTERS = [
 ];
 
 // Poderes que entrega la caja mágica (Aguardiente Amarillo)
+// NOTA: los ids verde/rojo/azul se conservan por compatibilidad del motor,
+// pero ahora son comida colombiana: chontaduro, arepa de huevo y lulo.
 const POWERS = [
   { id: "platano",  name: "PLÁTANO",          emoji: "🍌", color: "#f4d03f" },
-  { id: "verde",    name: "CAPARAZÓN VERDE",  emoji: "🟢", color: "#2ecc71" },
-  { id: "rojo",     name: "CAPARAZÓN ROJO",   emoji: "🔴", color: "#e74c3c" },
-  { id: "azul",     name: "CAPARAZÓN AZUL",   emoji: "🔵", color: "#2f6fed" },
-  { id: "turbo",    name: "CHAMPIÑÓN TURBO",  emoji: "🍄", color: "#ff7043" },
-  { id: "estrella", name: "SUPERESTRELLA",    emoji: "⭐", color: "#ffd21a" },
-  { id: "rayo",     name: "RAYO",             emoji: "⚡", color: "#f1c40f" },
-  { id: "blooper",  name: "BLOOPER",          emoji: "🦑", color: "#34495e" },
-  { id: "fuego",    name: "FLOR DE FUEGO",    emoji: "🔥", color: "#ff5722" },
+  { id: "verde",    name: "CHONTADURO",       emoji: "🟠", color: "#e8720e" },
+  { id: "rojo",     name: "AREPA DE HUEVO",   emoji: "🍳", color: "#e0a62a" },
+  { id: "azul",     name: "LULO",             emoji: "🟢", color: "#e59412" },
+  { id: "turbo",    name: "BOCADILLO",        emoji: "🍬", color: "#8bc34a" },
+  { id: "estrella", name: "CHONTADURO DORADO", emoji: "✨", color: "#ffd21a" },
+  { id: "rayo",     name: "REMPÁLAGO",         emoji: "⚡", color: "#f1c40f" },
+  { id: "blooper",  name: "BANDEJA PAISA",     emoji: "🍲", color: "#6f4e37" },
+  { id: "fuego",    name: "TRIPLE AREPA DE HUEVO", emoji: "🍳", color: "#e0a62a" },
 ];

@@ -1139,7 +1139,7 @@ class Race {
     const loader = new THREE.TextureLoader();
     this.powerTex = {};
     ["verde", "rojo", "azul", "fuego", "platano", "turbo", "estrella", "rayo", "blooper"].forEach((id) => {
-      const t = loader.load(`assets/ui/powers/${id}.png`);
+      const t = loader.load(`assets/ui/powers/${id}.png?v=12`);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
       this.powerTex[id] = t;
@@ -1291,7 +1291,7 @@ class Race {
     if (this.heldPower) {
       box.classList.remove("empty");
       box.classList.add("ready");
-      img.src = `assets/ui/powers/${this.heldPower.id}.png`;
+      img.src = `assets/ui/powers/${this.heldPower.id}.png?v=12`;
       nm.textContent = this.heldPower.name;
     } else {
       box.classList.add("empty");
@@ -1321,18 +1321,19 @@ class Race {
     }
   }
 
-  // RAYO: relámpago en pantalla, trueno y encoge/ralentiza a todos menos al lanzador
+  // REMPÁLAGO: relámpago en pantalla, trueno + audio del rempálago y encoge/ralentiza a todos menos al lanzador
   _castLightning(caster) {
     const fl = document.getElementById("flash-overlay");
     if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
     if (window.playThunder) window.playThunder();
+    if (window.playRempalago) window.playRempalago();
     for (const r of this.rivals) {
       if (r === caster) continue;
       r.shrink = 6.0; r.slow = Math.max(r.slow || 0, 4.0);
     }
     if (caster !== "player") { this.speed *= 0.5; this.boost = 0; } // al jugador también lo pega
     const el = document.getElementById("powerup-announce");
-    if (el) { el.textContent = "⚡ ¡RAYO!"; el.style.color = "#f1c40f"; el.classList.remove("show"); void el.offsetWidth; el.classList.add("show"); }
+    if (el) { el.textContent = "⚡ ¡REMPÁLAGO!"; el.style.color = "#f1c40f"; el.classList.remove("show"); void el.offsetWidth; el.classList.add("show"); }
   }
 
   // BLOOPER: tinta a quien va delante del lanzador
@@ -1379,9 +1380,9 @@ class Race {
   // Lanza un proyectil desde cualquier corredor (owner = "player" o un rival)
   _launchShellFrom(kind, owner, target, latOffset = 0) {
     const isFire = kind === "fuego";
-    const mat = isFire
-      ? new THREE.SpriteMaterial({ map: this.fireTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
-      : new THREE.SpriteMaterial({ map: this.powerTex[kind], transparent: true, depthWrite: false });
+    // "Triple arepa de huevo": se lanzan tres arepas (cada proyectil usa la arepa individual).
+    const texId = kind === "fuego" ? "rojo" : kind;
+    const mat = new THREE.SpriteMaterial({ map: this.powerTex[texId], transparent: true, depthWrite: false });
     const mesh = new THREE.Sprite(mat);
     mesh.scale.set(2.4, 2.4, 1);
     this.scene.add(mesh);
@@ -1462,11 +1463,9 @@ class Race {
       const z = f.pos.z + f.normal.z * p.lateral;
       p.mesh.position.set(x, f.pos.y + 1.4, z);
 
-      // la bola de fuego parpadea y gira
+      // las arepas de huevo giran suave en el aire
       if (p.kind === "fuego") {
-        p.mesh.material.rotation += dt * 12;
-        const s = 2.2 + Math.sin(p.life * 28) * 0.5;
-        p.mesh.scale.set(s, s, 1);
+        p.mesh.material.rotation += dt * 4;
       }
 
       // colisión: todos menos el dueño
@@ -2032,7 +2031,7 @@ class Race {
     const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
     // trompo al recibir un impacto + giro del volante (yaw) para que se sienta carro
     this.playerKart.group.rotation.y = yaw + (this.steerYaw || 0) + (this.playerSpin > 0 ? (this.playerSpinAngle || 0) : 0);
-    this.playerKart.group.rotation.z = -this.heading;
+    this.playerKart.group.rotation.z = this.heading;   // banqueo hacia el lado del giro (derecha = derecha)
     // destello de la superestrella (invencible)
     const starScl = this.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
     this.playerKart.group.scale.setScalar(starScl);

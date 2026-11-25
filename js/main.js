@@ -205,6 +205,14 @@ function playThunder() {
 }
 window.playThunder = playThunder;
 
+// REMPÁLAGO: audio extra que suena junto al trueno (YouTube short, desde seg 3)
+const rempalagoSound = new Audio("sonidos/rempalago.mp3");
+rempalagoSound.volume = 1.0;
+function playRempalago() {
+  try { rempalagoSound.currentTime = 0; rempalagoSound.play().catch(() => {}); } catch (e) {}
+}
+window.playRempalago = playRempalago;
+
 // Sonido de arranque de carrera (YouTube seg 5-8)
 const startSound = new Audio("sonidos/inicio.mp3");
 startSound.volume = 0.95;
