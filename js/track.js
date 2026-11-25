@@ -11,9 +11,9 @@ const WORLDS = [
   // ---------------- MUNDO 1: el circuito original (plano) ----------------
   {
     id: "carlosmario",
-    name: "MUNDO 1",
-    subtitle: "CIRCUITO CARLOS MARIO",
-    roadWidth: 22,
+    name: "COLOMBIA CITY",
+    subtitle: "COLOMBIA CITY",
+    roadWidth: 34,
     build: function () {
       const pts = [];
       const rx = 185, rz = 140, n = 12;
@@ -40,7 +40,7 @@ const WORLDS = [
     id: "lomas",
     name: "MUNDO 2",
     subtitle: "LOMAS Y TÚNELES",
-    roadWidth: 24,
+    roadWidth: 36,
     build: function () {
       const pts = [];
       const rx = 250, rz = 180, n = 16;
@@ -76,7 +76,7 @@ const WORLDS = [
     id: "estadio",
     name: "MUNDO 3",
     subtitle: "ESTADIO DE LAS ESTATUAS",
-    roadWidth: 26,
+    roadWidth: 38,
     // Trazado complejo inspirado en el mapa: horquillas, eses y rectas.
     // Algunos puntos llevan altura (y) para formar RAMPAS con salto.
     build: function () {

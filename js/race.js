@@ -8,7 +8,7 @@ const BRAKE = 95;
 const OFFROAD_MAX = MAX_SPEED * 0.45;
 const OFFROAD_DECEL = 70;
 const STEER = 16;            // desplazamiento lateral por seg a velocidad máxima
-const CENTRIFUGAL = 110;     // deriva suave hacia afuera en curvas (escalada por dt)
+const CENTRIFUGAL = 28;      // deriva muy leve hacia afuera (no "guía" el carro; el volante manda)
 
 class Race {
   constructor(canvas, character, onFinish, gridOrder) {
@@ -104,6 +104,12 @@ class Race {
 
   // ---------------- Mundo (carretera, césped, adornos) ----------------
   _buildWorld() {
+    // ¿esta pista tiene lomas? (Mundo 2). Con lomas, el relieve baja bastante,
+    // así que ponemos el césped MÁS ABAJO que el punto más hondo de la pista
+    // para que nunca cubra la carretera ni el kart (antes "el pasto tapaba").
+    const hasHills = !!(this.world.features && this.world.features.bigHills);
+    const GROUND_Y = hasHills ? -7 : -0.3;
+
     // Césped
     const grassTex = this._grassTexture();
     const grass = new THREE.Mesh(
@@ -111,7 +117,7 @@ class Race {
       new THREE.MeshLambertMaterial({ map: grassTex })
     );
     grass.rotation.x = -Math.PI / 2;
-    grass.position.y = -0.3;
+    grass.position.y = GROUND_Y;
     this.scene.add(grass);
 
     // Carretera como cinta a lo largo de la curva
@@ -129,9 +135,7 @@ class Race {
     const wallL = { pos: [], uv: [], idx: [] };   // muro izquierdo (a rayas)
     const skirt = { pos: [], uv: [], idx: [] };   // faldón que baja la pista al terreno
     const RUMBLE = 2.2, WALL_H = 3.5;
-    const GROUND_Y = -0.3;
-    // ¿esta pista tiene lomas? asentamos los bordes con faldones (solo Mundo 2)
-    const hasHills = !!(this.world.features && this.world.features.bigHills);
+    // (hasHills y GROUND_Y se definieron arriba, junto al césped)
 
     for (let i = 0; i <= segs; i++) {
       const u = i / segs;
@@ -239,6 +243,113 @@ class Race {
     if (feat.grandstand) this._buildStadium(feat.grandstand);
     if (feat.ramps) this._buildRampPads(feat.ramps);
     if (feat.buildings) this._buildBuildings();
+
+    // Vallas publicitarias y tiendas con logos (en todas las pistas)
+    this._loadAds();
+    this._buildBillboards();
+    this._buildStores();
+  }
+
+  // ---------------- Publicidad: vallas y tiendas (D1, ara, jovex) ----------
+  _loadAds() {
+    if (this.adTex) return;
+    const loader = new THREE.TextureLoader();
+    const load = (f) => {
+      const t = loader.load(`assets/ui/ads/${f}`);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = this.maxAniso;
+      return t;
+    };
+    this.adTex = { jovex: load("jovex.png"), d1: load("d1.png"), ara: load("ara.png") };
+  }
+
+  // Vallas publicitarias alrededor de la pista, justo por fuera del muro,
+  // mirando hacia la pista. Solo anuncios de Jovex (D1 y ara van en las tiendas).
+  _buildBillboards() {
+    const ads = [this.adTex.jovex];
+    const postMat = new THREE.MeshLambertMaterial({ color: 0x4a4a52 });
+    const frameMat = new THREE.MeshLambertMaterial({ color: 0x1b1b22 });
+    const W = 13, H = 5.2;                 // tamaño del panel
+    const dist = ROAD_HALF + 7;            // separación de la pista
+    const count = 18;                      // cantidad alrededor del circuito
+    for (let i = 0; i < count; i++) {
+      const u = i / count;
+      const side = i % 2 === 0 ? 1 : -1;
+      const f = trackFrame(u);
+      const bx = f.pos.x + f.normal.x * dist * side;
+      const bz = f.pos.z + f.normal.z * dist * side;
+      const ey = f.pos.y;
+      const group = new THREE.Group();
+      // postes
+      const postGeo = new THREE.BoxGeometry(0.5, H, 0.5);
+      const pL = new THREE.Mesh(postGeo, postMat); pL.position.set(-W / 2 + 1, H / 2, 0); group.add(pL);
+      const pR = new THREE.Mesh(postGeo, postMat); pR.position.set(W / 2 - 1, H / 2, 0); group.add(pR);
+      // marco + panel con el anuncio
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, H + 0.6, 0.3), frameMat);
+      frame.position.set(0, H + H / 2, 0.0); group.add(frame);
+      const adMat = new THREE.MeshBasicMaterial({ map: ads[i % ads.length] });
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(W, H), adMat);
+      panel.position.set(0, H + H / 2, 0.2); group.add(panel);
+
+      group.position.set(bx, ey, bz);
+      // mira hacia la pista (el +Z del panel apunta hacia el centro de la pista)
+      group.rotation.y = Math.atan2(-f.normal.x * side, -f.normal.z * side);
+      this.scene.add(group);
+    }
+  }
+
+  // Tiendas D1 (roja) y ara (naranja) a los laterales de la pista, con su logo.
+  _buildStores() {
+    const spec = [
+      { tex: this.adTex.d1,  wall: 0xffffff, band: 0xe2231a, u: 0.34, side: 1 },
+      { tex: this.adTex.ara, wall: 0xffffff, band: 0xf26b21, u: 0.70, side: -1 },
+      { tex: this.adTex.d1,  wall: 0xffffff, band: 0xe2231a, u: 0.86, side: -1 },
+      { tex: this.adTex.ara, wall: 0xffffff, band: 0xf26b21, u: 0.12, side: 1 },
+    ];
+    const offset = ROAD_HALF + 20;
+    for (const s of spec) {
+      const f = trackFrame(s.u);
+      const g = this._makeStore(s.tex, s.wall, s.band);
+      g.position.set(
+        f.pos.x + f.normal.x * offset * s.side,
+        f.pos.y,
+        f.pos.z + f.normal.z * offset * s.side
+      );
+      const yaw = Math.atan2(-f.normal.x * s.side, -f.normal.z * s.side);
+      g.rotation.y = yaw;   // la fachada mira a la pista
+      this.scene.add(g);
+    }
+  }
+
+  // Construye una tienda: cuerpo blanco, franja (fascia) de color de marca y
+  // un gran letrero con el logo sobre la fachada que mira a la pista (+Z local).
+  _makeStore(logoTex, wallColor, bandColor) {
+    const g = new THREE.Group();
+    const wallMat = new THREE.MeshLambertMaterial({ color: wallColor });
+    const bandMat = new THREE.MeshLambertMaterial({ color: bandColor });
+    const glassMat = new THREE.MeshLambertMaterial({ color: 0x2a3a46 });
+    const W = 26, Hh = 14, D = 20;
+    // cuerpo
+    const body = new THREE.Mesh(new THREE.BoxGeometry(W, Hh, D), wallMat);
+    body.position.y = Hh / 2; g.add(body);
+    // fascia de color en la parte alta de la fachada (+Z)
+    const fascia = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 4, 1.2), bandMat);
+    fascia.position.set(0, Hh - 2.5, D / 2); g.add(fascia);
+    // zócalo de color abajo
+    const base = new THREE.Mesh(new THREE.BoxGeometry(W + 0.4, 2, 1.0), bandMat);
+    base.position.set(0, 1, D / 2 + 0.1); g.add(base);
+    // vitrina (vidrio) en la planta baja
+    const glass = new THREE.Mesh(new THREE.BoxGeometry(W * 0.7, 6, 0.6), glassMat);
+    glass.position.set(0, 5, D / 2 + 0.3); g.add(glass);
+    // gran letrero cuadrado con el logo, montado sobre el techo-fachada
+    const signSize = 7;
+    const signMat = new THREE.MeshBasicMaterial({ map: logoTex });
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(signSize, signSize), signMat);
+    sign.position.set(0, Hh + signSize / 2 - 1, D / 2 + 0.3); g.add(sign);
+    // marco del letrero
+    const signFrame = new THREE.Mesh(new THREE.BoxGeometry(signSize + 0.8, signSize + 0.8, 0.4), bandMat);
+    signFrame.position.set(0, Hh + signSize / 2 - 1, D / 2 + 0.1); g.add(signFrame);
+    return g;
   }
 
   // ---------------- Rampas-panel (Mundo 3) ----------------
@@ -315,46 +426,74 @@ class Race {
     }, 256, 128);
   }
 
-  // Una gradería estilo estadio: banca inclinada + gran techo volado sobre columnas
+  // Una gradería estilo estadio: GRADAS ESCALONADAS (filas de público que miran
+  // a la pista) + techo volado sobre columnas. El público va en la cara vertical
+  // de cada escalón, así se ve de frente (no en ángulo rasante).
   _buildGrandstand(gs, side) {
     const mid = (gs.u0 + gs.u1) / 2;
     const f = trackFrame(mid);
     const L = Math.max(90, (gs.u1 - gs.u0) * TRACK_LENGTH);   // largo
-    const Dbank = 22, Hback = 12;                             // profundidad / alto de la banca
-    const offset = ROAD_HALF + 26;                            // retirada (franja de césped)
+    const offset = ROAD_HALF + 24;                            // retirada de la pista
 
     const group = new THREE.Group();
     const crowdMat = new THREE.MeshLambertMaterial({ map: this._crowdTexture() });
     crowdMat.map.wrapS = crowdMat.map.wrapT = THREE.RepeatWrapping;
-    crowdMat.map.repeat.set(Math.max(3, L / 45), 2);
-    const white = new THREE.MeshLambertMaterial({ color: 0xeef2f6 });
-    const roofMat = new THREE.MeshLambertMaterial({ color: 0xccd4dd, side: THREE.DoubleSide });
+    crowdMat.map.repeat.set(Math.max(4, L / 30), 1);
+    const concrete = new THREE.MeshLambertMaterial({ color: 0xd7dbe0 });   // grada (hormigón)
+    const steel = new THREE.MeshLambertMaterial({ color: 0xb9c0c8 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0xe23b3b, side: THREE.DoubleSide }); // techo rojo
 
-    // banca inclinada (gradas): el público SOLO en la cara superior (asientos),
-    // las demás caras en gris claro liso (evita rayas en ángulo rasante)
-    const angle = Math.atan2(Hback, Dbank);
-    const bankLen = Math.hypot(Dbank, Hback);
-    const bankMats = [white, white, crowdMat, white, white, white]; // +X,-X,+Y,-Y,+Z,-Z
-    const bank = new THREE.Mesh(new THREE.BoxGeometry(bankLen, 1.6, L), bankMats);
-    bank.rotation.z = angle;                 // inclina la banca
-    bank.position.set(Dbank / 2 + 2, Hback / 2 + 1.5, 0);
-    group.add(bank);
-    // murete frontal (cierra la base hacia la pista)
-    const front = new THREE.Mesh(new THREE.BoxGeometry(2, 4, L), white);
-    front.position.set(1.5, 2, 0); group.add(front);
-    // muro trasero alto
-    const back = new THREE.Mesh(new THREE.BoxGeometry(2.5, Hback + 7, L), white);
-    back.position.set(Dbank + 3, (Hback + 7) / 2, 0); group.add(back);
-    // techo volado hacia AFUERA (sobre los asientos, nunca sobre la pista)
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(Dbank, 1.3, L + 4), roofMat);
-    roof.rotation.z = angle * 0.45;
-    roof.position.set(Dbank / 2 + 3, Hback + 6, 0);
-    group.add(roof);
-    // columnas de soporte al frente del techo
-    for (let i = 0; i < 5; i++) {
-      const zz = -L / 2 + 6 + (i * (L - 12)) / 4;
-      const col = new THREE.Mesh(new THREE.BoxGeometry(1.2, Hback + 6, 1.2), white);
-      col.position.set(3, (Hback + 6) / 2, zz); group.add(col);
+    const rows = 7;            // filas de gradas
+    const step = 2.2;          // alto de cada escalón
+    const depth = 2.6;         // fondo de cada escalón
+    // La FACHADA (público) mira hacia la pista = local +X. Las gradas suben
+    // hacia -X (al fondo), así el público queda de frente a la pista.
+    const baseH = 2.5;
+    const base = new THREE.Mesh(new THREE.BoxGeometry(rows * depth + 2, baseH, L), concrete);
+    base.position.set(-rows * depth / 2, baseH / 2, 0); group.add(base);
+
+    // colores de camiseta para las personitas del público
+    const shirtCols = [0xd14b4b, 0x2d6cc0, 0xf0d35a, 0x3aa33f, 0xe0e0e0, 0xe87fb0, 0x9b59b6, 0xff8a3d];
+    const skinMat = new THREE.MeshLambertMaterial({ color: 0xe8b48c });
+
+    for (let r = 0; r < rows; r++) {
+      const y = baseH + r * step;
+      const x = -r * depth;
+      // contrahuella vertical con el PÚBLICO mirando a la pista (cara +X)
+      const faceMats = [crowdMat, steel, steel, steel, steel, steel]; // +X,-X,+Y,-Y,+Z,-Z
+      const riser = new THREE.Mesh(new THREE.BoxGeometry(0.4, step, L), faceMats);
+      riser.position.set(x, y + step / 2, 0); group.add(riser);
+      // huella horizontal (piso del escalón)
+      const tread = new THREE.Mesh(new THREE.BoxGeometry(depth, 0.4, L), concrete);
+      tread.position.set(x - depth / 2, y, 0); group.add(tread);
+
+      // personitas sentadas en el escalón, mirando a la pista (+X)
+      const nPeople = Math.max(5, Math.round(L / 9));
+      for (let p = 0; p < nPeople; p++) {
+        const pz = -L / 2 + 3 + (p + (r % 2) * 0.5) * (L / nPeople);
+        const sMat = new THREE.MeshLambertMaterial({ color: shirtCols[(Math.random() * shirtCols.length) | 0] });
+        const bodyH = 1.1;
+        const bodyM = new THREE.Mesh(new THREE.BoxGeometry(0.7, bodyH, 0.7), sMat);
+        bodyM.position.set(x - 1.0, y + bodyH / 2 + 0.2, pz); group.add(bodyM);
+        const headM = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.55, 0.55), skinMat);
+        headM.position.set(x - 1.0, y + bodyH + 0.5, pz); group.add(headM);
+      }
+    }
+
+    // muro trasero (al fondo, lado -X)
+    const backH = baseH + rows * step + 2;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(1.5, backH, L + 2), concrete);
+    back.position.set(-rows * depth - 0.5, backH / 2, 0); group.add(back);
+
+    // techo volado hacia la pista (+X) sobre columnas, sin tapar el asfalto
+    const roofD = rows * depth + 4;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(roofD, 1.0, L + 4), roofMat);
+    roof.position.set(-rows * depth / 2 + 1, backH + 2, 0);
+    roof.rotation.z = -0.12; group.add(roof);
+    for (let i = 0; i < 6; i++) {
+      const zz = -L / 2 + 6 + (i * (L - 12)) / 5;
+      const col = new THREE.Mesh(new THREE.BoxGeometry(1.0, backH + 2, 1.0), steel);
+      col.position.set(1, (backH + 2) / 2, zz); group.add(col);
     }
 
     const yaw = Math.atan2(f.tangent.x, f.tangent.z);
@@ -363,77 +502,87 @@ class Race {
       f.pos.y,
       f.pos.z + f.normal.z * offset * side
     );
-    // que la banca mire hacia la pista en ambos lados
+    // que las gradas miren hacia la pista en ambos lados
     group.rotation.y = yaw + (side === 1 ? 0 : Math.PI);
     this.scene.add(group);
   }
 
   // ---------------- Túneles (Mundo 2) ----------------
-  // Túnel CERRADO continuo: paredes + techo sin huecos (interior oscuro),
-  // una colina verde encima (como una montaña) y un portal de piedra en cada
-  // boca, para que la entrada se vea gradual y no un salto brusco.
+  // Túnel de LADRILLO con BÓVEDA ARQUEADA (como Mario Kart 64): paredes rectas
+  // que suben a un arco de medio punto, textura de ladrillo cálido con emisión
+  // propia y luces en el techo. Sin colina verde encima (eso tapaba la cámara).
   _buildTunnels(tunnels) {
-    const innerMat = new THREE.MeshLambertMaterial({ color: 0x2b2620, side: THREE.DoubleSide }); // interior
-    const stoneMat = new THREE.MeshLambertMaterial({ color: 0x8d7f6a });                          // portal
-    const hillMat  = new THREE.MeshLambertMaterial({ color: 0x4fa83f, flatShading: true });       // montaña
-    const H = ROAD_HALF + 5.5;      // altura del túnel
-    const SIDE = ROAD_HALF + 1.2;   // separación lateral de las paredes
+    const brickTex = this._brickTexture();
+    brickTex.wrapS = brickTex.wrapT = THREE.RepeatWrapping;
+    brickTex.anisotropy = this.maxAniso;
+    const innerMat = new THREE.MeshLambertMaterial({
+      map: brickTex, side: THREE.DoubleSide, emissive: 0x4a3a18, emissiveMap: brickTex,
+    });
+
+    const SIDE = ROAD_HALF + 1.5;   // media anchura interior
+    const wallH = 4.0;              // alto de la pared recta antes del arco
+
+    // Perfil de la bóveda (de la base izq, subiendo por el arco, a la base der)
+    const prof = [{ s: -SIDE, h: 0 }, { s: -SIDE, h: wallH }];
+    const archN = 12;
+    for (let k = 0; k <= archN; k++) {
+      const a = Math.PI - (Math.PI * k) / archN;         // PI → 0
+      prof.push({ s: SIDE * Math.cos(a), h: wallH + SIDE * Math.sin(a) });
+    }
+    prof.push({ s: SIDE, h: 0 });
+    // longitud acumulada del perfil (para la V del ladrillo)
+    const profLen = [0];
+    for (let k = 1; k < prof.length; k++) {
+      profLen.push(profLen[k - 1] + Math.hypot(prof[k].s - prof[k - 1].s, prof[k].h - prof[k - 1].h));
+    }
+    const topH = wallH + SIDE;      // altura de la clave del arco
+    const brickScale = 7;           // tamaño del ladrillo en unidades
 
     for (const t of tunnels) {
       const span = t.u1 - t.u0;
-      const steps = Math.max(10, Math.round(span * TRACK_LENGTH / 4));
-      const lw = { pos: [], uv: [], idx: [] };   // pared izq
-      const rw = { pos: [], uv: [], idx: [] };   // pared der
-      const rf = { pos: [], uv: [], idx: [] };   // techo
+      const steps = Math.max(16, Math.round(span * TRACK_LENGTH / 4));
+      const pos = [], uv = [], idx = [];
+      const row = prof.length;
+      let along = 0, prev = null;
 
       for (let i = 0; i <= steps; i++) {
         const u = t.u0 + (span * i) / steps;
         const f = trackFrame(u);
-        const n = f.normal, ey = f.pos.y;
-        const lx = f.pos.x - n.x * SIDE, lz = f.pos.z - n.z * SIDE;
-        const rx = f.pos.x + n.x * SIDE, rz = f.pos.z + n.z * SIDE;
-        lw.pos.push(lx, ey, lz, lx, ey + H, lz);
-        rw.pos.push(rx, ey, rz, rx, ey + H, rz);
-        rf.pos.push(lx, ey + H, lz, rx, ey + H, rz);
-        const v = i;
-        lw.uv.push(0, v, 1, v); rw.uv.push(0, v, 1, v); rf.uv.push(0, v, 1, v);
+        if (prev) along += Math.hypot(f.pos.x - prev.x, f.pos.z - prev.z);
+        prev = { x: f.pos.x, z: f.pos.z };
+        for (let j = 0; j < row; j++) {
+          pos.push(
+            f.pos.x + f.normal.x * prof[j].s,
+            f.pos.y + prof[j].h,
+            f.pos.z + f.normal.z * prof[j].s
+          );
+          uv.push(along / brickScale, profLen[j] / brickScale);
+        }
         if (i < steps) {
-          const a = i * 2;
-          const q = [a, a + 1, a + 2, a + 1, a + 3, a + 2];
-          lw.idx.push(...q); rw.idx.push(...q); rf.idx.push(...q);
+          for (let j = 0; j < row - 1; j++) {
+            const a = i * row + j, b = a + row;
+            idx.push(a, b, a + 1, a + 1, b, b + 1);
+          }
         }
       }
-      this.scene.add(this._mesh(lw.pos, lw.uv, lw.idx, innerMat));
-      this.scene.add(this._mesh(rw.pos, rw.uv, rw.idx, innerMat));
-      this.scene.add(this._mesh(rf.pos, rf.uv, rf.idx, innerMat));
+      this.scene.add(this._mesh(pos, uv, idx, innerMat));
 
-      // Colina verde ENCIMA del techo (montículo), sin tapar las bocas:
-      // es más corta que el túnel, así se ven los portales y el interior oscuro.
-      const mid = trackFrame((t.u0 + t.u1) / 2);
+      // Luces del techo (lámpara + foco cálido), como en la referencia
       const lenU = span * TRACK_LENGTH;
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 12), hillMat);
-      dome.position.set(mid.pos.x, mid.pos.y + H - 2, mid.pos.z);   // sobre el techo
-      dome.rotation.y = Math.atan2(mid.tangent.x, mid.tangent.z);
-      dome.scale.set(SIDE + 8, 13, lenU * 0.32);   // ancho, bajo, corto (bocas libres)
-      this.scene.add(dome);
-
-      // Portales de piedra en las dos bocas
-      [t.u0, t.u1].forEach((uu) => {
-        const f = trackFrame(uu);
-        const n = f.normal, ey = f.pos.y;
-        const yaw = Math.atan2(f.tangent.x, f.tangent.z);
-        const pilarGeo = new THREE.BoxGeometry(2, H + 1, 2);
-        [-1, 1].forEach((s) => {
-          const p = new THREE.Mesh(pilarGeo, stoneMat);
-          p.position.set(f.pos.x + n.x * SIDE * s, ey + (H + 1) / 2, f.pos.z + n.z * SIDE * s);
-          p.rotation.y = yaw;
-          this.scene.add(p);
-        });
-        const lintel = new THREE.Mesh(new THREE.BoxGeometry(SIDE * 2 + 4, 2.4, 2.4), stoneMat);
-        lintel.position.set(f.pos.x, ey + H + 1, f.pos.z);
-        lintel.rotation.y = yaw;
-        this.scene.add(lintel);
-      });
+      const nLamps = Math.max(2, Math.round(lenU / 20));
+      const lampGeo = new THREE.BoxGeometry(3.2, 0.5, 1.8);
+      const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff2c4 });
+      for (let k = 0; k < nLamps; k++) {
+        const u = t.u0 + span * ((k + 0.5) / nLamps);
+        const f = trackFrame(u);
+        const lamp = new THREE.Mesh(lampGeo, lampMat);
+        lamp.position.set(f.pos.x, f.pos.y + topH - 1.4, f.pos.z);
+        lamp.rotation.y = Math.atan2(f.tangent.x, f.tangent.z);
+        this.scene.add(lamp);
+        const glow = new THREE.PointLight(0xffe6a8, 1.2, 50, 1.4);
+        glow.position.set(f.pos.x, f.pos.y + topH - 3, f.pos.z);
+        this.scene.add(glow);
+      }
     }
   }
 
@@ -442,8 +591,10 @@ class Race {
     const hillMat = new THREE.MeshLambertMaterial({ color: 0x5bb24a, flatShading: true });
     for (let i = 0; i < 14; i++) {
       const a = (i / 14) * Math.PI * 2 + 0.3;
-      const d = 360 + Math.random() * 220;
-      const r = 70 + Math.random() * 90;
+      const r = 70 + Math.random() * 90;              // radio 70..160
+      // distancia garantizando que la BASE (d - r) quede lejos de la pista,
+      // para que ninguna colina invada ni tape el circuito
+      const d = 440 + r + Math.random() * 180;        // borde interno >= 440
       const hill = new THREE.Mesh(new THREE.ConeGeometry(r, r * 1.15, 14), hillMat);
       hill.position.set(Math.cos(a) * d, r * 0.3 - 20, Math.sin(a) * d);
       this.scene.add(hill);
@@ -657,6 +808,26 @@ class Race {
     this.scene.add(plane);
   }
 
+  // ¿el punto (x,z) está sobre/cerca de CUALQUIER parte de la pista? Se usa para
+  // no plantar árboles/flores encima del asfalto en circuitos serpenteantes
+  // (el Mundo 3 se cruza consigo mismo y causaba distorsión en el piso).
+  _nearTrack(x, z, margin) {
+    if (!this._trackSamples) {
+      this._trackSamples = [];
+      const N = 260;
+      for (let i = 0; i < N; i++) {
+        const p = TRACK_CURVE.getPointAt(i / N);
+        this._trackSamples.push({ x: p.x, z: p.z });
+      }
+    }
+    const m2 = margin * margin;
+    for (const p of this._trackSamples) {
+      const dx = p.x - x, dz = p.z - z;
+      if (dx * dx + dz * dz < m2) return true;
+    }
+    return false;
+  }
+
   _buildTrees() {
     const trunkMat = new THREE.MeshLambertMaterial({ map: this._woodTexture() });
     const foliageTex = this._foliageTexture();
@@ -680,6 +851,8 @@ class Race {
       const dist = ROAD_HALF + 8 + (i % 4) * 6 + Math.random() * 6;
       const x = f.pos.x + f.normal.x * dist * side;
       const z = f.pos.z + f.normal.z * dist * side;
+      // no plantar sobre otra parte de la pista (evita follaje sobre el asfalto)
+      if (this._nearTrack(x, z, ROAD_HALF + 5)) continue;
 
       const g = new THREE.Group();
       const trunk = new THREE.Mesh(trunkGeo, trunkMat);
@@ -698,12 +871,15 @@ class Race {
       g.scale.set(s, s, s);
       this.scene.add(g);
 
-      // arbusto al pie de algunos árboles
+      // arbusto al pie de algunos árboles (si no cae sobre la pista)
       if (i % 2 === 0) {
-        const bush = new THREE.Mesh(bushGeo, bushMat);
-        bush.position.set(x + (Math.random() - 0.5) * 6, 0.8, z + (Math.random() - 0.5) * 6);
-        bush.scale.setScalar(0.7 + Math.random() * 0.6);
-        this.scene.add(bush);
+        const bx = x + (Math.random() - 0.5) * 6, bz = z + (Math.random() - 0.5) * 6;
+        if (!this._nearTrack(bx, bz, ROAD_HALF + 3)) {
+          const bush = new THREE.Mesh(bushGeo, bushMat);
+          bush.position.set(bx, 0.8, bz);
+          bush.scale.setScalar(0.7 + Math.random() * 0.6);
+          this.scene.add(bush);
+        }
       }
     }
   }
@@ -775,8 +951,10 @@ class Race {
       const f = trackFrame(u);
       const side = Math.random() < 0.5 ? -1 : 1;
       const dist = ROAD_HALF + 4 + Math.random() * 40;
+      const fx = f.pos.x + f.normal.x * dist * side, fz = f.pos.z + f.normal.z * dist * side;
+      if (this._nearTrack(fx, fz, ROAD_HALF + 2)) continue;   // no sobre el asfalto
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flowerTex, transparent: true, depthWrite: false }));
-      s.position.set(f.pos.x + f.normal.x * dist * side, 0.8, f.pos.z + f.normal.z * dist * side);
+      s.position.set(fx, 0.8, fz);
       s.scale.setScalar(1.3);
       this.scene.add(s);
     }
@@ -1048,6 +1226,28 @@ class Race {
     }, 128, 16);
   }
 
+  // Textura de ladrillo cálido para el interior de los túneles (estilo MK64)
+  _brickTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.fillStyle = "#a9823f"; g.fillRect(0, 0, w, h);      // mortero tostado
+      const rows = 8, bh = h / rows;
+      const bricks = ["#c79a4e", "#bd8f45", "#cfa659", "#b5863d", "#c89b50"];
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2) * (w / 14);                      // traba de hiladas
+        for (let x = -w / 14; x < w; x += w / 7) {
+          g.fillStyle = bricks[(Math.random() * bricks.length) | 0];
+          g.fillRect(x + off + 1.5, r * bh + 1.5, w / 7 - 3, bh - 3);
+        }
+      }
+      // sombreado inferior para dar profundidad
+      const sh = g.createLinearGradient(0, 0, 0, h);
+      sh.addColorStop(0, "rgba(0,0,0,0.28)");
+      sh.addColorStop(0.5, "rgba(0,0,0,0)");
+      sh.addColorStop(1, "rgba(0,0,0,0.22)");
+      g.fillStyle = sh; g.fillRect(0, 0, w, h);
+    }, 256, 256);
+  }
+
   _wallTexture() {
     return this._canvasTexture((g, w, h) => {
       const wc = this.world.theme.wall;
@@ -1150,7 +1350,7 @@ class Race {
     this.items = [];
     // Filas de 3 cajas en varios tramos de la pista (como en Mario Kart)
     const spots = [0.12, 0.28, 0.44, 0.60, 0.76, 0.92];
-    const lanes = [-6, 0, 6];
+    const lanes = [-10, 0, 10];
     for (const u of spots) {
       for (const lat of lanes) {
         const mat = new THREE.SpriteMaterial({
@@ -1549,7 +1749,7 @@ class Race {
     for (let i = 0; i < total; i++) {
       const slot = document.createElement("div");
       slot.className = "pos-slot";
-      slot.innerHTML = `<span class="pos-num">${i + 1}</span><img class="pos-face" />`;
+      slot.innerHTML = `<div class="pos-frame"><img class="pos-face" /><span class="pos-num">${i + 1}</span></div>`;
       this.hud.positions.appendChild(slot);
       this.posSlots.push(slot);
     }
@@ -1879,14 +2079,16 @@ class Race {
       this.lateral = Math.max(-LIMIT, Math.min(LIMIT, this.lateral));
       if (this.speed > MAX_SPEED * 0.35) { this.speed *= 0.97; this.shake = Math.max(this.shake, 0.06); }
     }
-    // inclinación del cuerpo (lean) hacia la curva, más marcada
-    this.heading += ((steerInput * 0.5 * speedPct) - this.heading) * Math.min(1, dt * 8);
+    // inclinación del cuerpo (lean) hacia la curva, más marcada.
+    // Nota: signo invertido para que el banqueo y el ángulo coincidan con el
+    // sentido real del giro (izquierda = se angula a la izquierda en pantalla).
+    this.heading += ((-steerInput * 0.5 * speedPct) - this.heading) * Math.min(1, dt * 8);
 
     // GIRO VISUAL (yaw): el kart se angula al volante, como un carro de verdad
-    const targetYaw = steerInput * 0.58 * (0.35 + 0.65 * speedPct);
+    const targetYaw = -steerInput * 0.58 * (0.35 + 0.65 * speedPct);
     this.steerYaw = (this.steerYaw || 0) + (targetYaw - (this.steerYaw || 0)) * Math.min(1, dt * 8);
     // ruedas delanteras giran con el volante
-    this.wheelSteer = (this.wheelSteer || 0) + (steerInput * 0.55 - (this.wheelSteer || 0)) * Math.min(1, dt * 12);
+    this.wheelSteer = (this.wheelSteer || 0) + (-steerInput * 0.55 - (this.wheelSteer || 0)) * Math.min(1, dt * 12);
 
     // ----- RAMPAS-PANEL: al cruzar una rampa, SALTO PEQUEÑO + impulso -----
     if (this.air) {
@@ -1902,10 +2104,9 @@ class Race {
       const nextU = this.u + (this.speed * dt) / TRACK_LENGTH;
       for (const ru of ramps) {
         if (this._crossedU(prevU, nextU, ru) && this.speed > MAX_SPEED * 0.3) {
-          const vy = 10, g = 44;                    // salto pequeño (~1.1 de alto)
+          // SOLO un saltito: parábola corta, sin turbo ni aceleración extra
+          const vy = 12, g = 42;                    // salto pequeño y visible (~1.7 de alto)
           this.air = { t: 0, dur: (2 * vy) / g, vy, g };
-          this.boost = Math.max(this.boost, 0.45);  // pequeño impulso tipo panel
-          this.speed = Math.min(MAX_SPEED * 1.2, this.speed + 10);
           if (window.playPowerUse) window.playPowerUse();
           break;
         }

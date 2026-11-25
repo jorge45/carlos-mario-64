@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Carlos Mario 64</title>
-<link rel="stylesheet" href="style.css?v=12" />
+<link rel="stylesheet" href="style.css?v=21" />
 </head>
 <body>
   <div id="app">
@@ -43,6 +43,36 @@
         <div id="selected-name" class="selected-name">—</div>
       </div>
       <div class="hint">↑ ↓ ← → para moverte · ENTER para confirmar · ESC para volver</div>
+    </section>
+
+    <!-- MAP SELECT (selección de copa / mapa) -->
+    <section id="screen-mapselect" class="screen">
+      <h1 class="retro-title map-select-title"><span class="title-text">MAP SELECT</span></h1>
+      <div class="cup-row">
+        <div class="cup-box" data-cup="0">
+          <div class="cup-icon">🍄</div>
+          <div class="cup-name">COLOMBIA CITY</div>
+        </div>
+        <div class="cup-box locked" data-cup="1">
+          <div class="cup-icon">🌼</div>
+          <div class="cup-name">PRÓXIMAMENTE</div>
+        </div>
+        <div class="cup-box locked" data-cup="2">
+          <div class="cup-icon">⭐</div>
+          <div class="cup-name">PRÓXIMAMENTE</div>
+        </div>
+        <div class="cup-box locked" data-cup="3">
+          <div class="cup-icon">💠</div>
+          <div class="cup-name">PRÓXIMAMENTE</div>
+        </div>
+      </div>
+      <div class="mapselect-body">
+        <div class="map-preview">
+          <div id="map-previews" class="map-previews"></div>
+          <div class="map-cc">150 cc</div>
+        </div>
+      </div>
+      <div class="hint">← → para elegir copa · ENTER para correr · ESC para volver</div>
     </section>
 
     <!-- WORLD INTRO -->
@@ -99,9 +129,9 @@
   </div>
 
   <script src="js/vendor/three.min.js"></script>
-  <script src="js/data.js?v=12"></script>
-  <script src="js/track.js?v=12"></script>
-  <script src="js/race.js?v=12"></script>
-  <script src="js/main.js?v=12"></script>
+  <script src="js/data.js?v=21"></script>
+  <script src="js/track.js?v=21"></script>
+  <script src="js/race.js?v=21"></script>
+  <script src="js/main.js?v=21"></script>
 </body>
 </html>

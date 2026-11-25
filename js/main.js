@@ -4,6 +4,7 @@ const screens = {
   title: document.getElementById("screen-title"),
   mode: document.getElementById("screen-mode"),
   select: document.getElementById("screen-select"),
+  mapselect: document.getElementById("screen-mapselect"),
   worldintro: document.getElementById("screen-worldintro"),
   race: document.getElementById("screen-race"),
   standings: document.getElementById("screen-standings"),
@@ -13,18 +14,34 @@ const screens = {
 let state = "title";
 let modeIndex = 0; // 0 = 1 jugador, 1 = 2 jugadores (deshabilitado)
 let charIndex = 0;
+let cupIndex = 0;  // copa seleccionada en el MAP SELECT
 let selectedCharacter = null;
 let currentRace = null;
+
+// ---------- COPAS ----------
+// La copa "COLOMBIA CITY" corre los tres mundos seguidos (Gran Premio). Las
+// demás copas quedan bloqueadas ("próximamente") mientras se terminan de hacer.
+const CUPS = [
+  { name: "COLOMBIA CITY", maps: WORLDS.map((w, i) => i), locked: false },
+  { name: "PRÓXIMAMENTE", maps: null, locked: true },
+  { name: "PRÓXIMAMENTE", maps: null, locked: true },
+  { name: "PRÓXIMAMENTE", maps: null, locked: true },
+];
 
 // ---------- GRAN PREMIO: 3 mundos, puntos acumulados ----------
 // Puntos por puesto (8 corredores), estilo Mario Kart.
 const PLACE_POINTS = [15, 12, 10, 8, 6, 4, 2, 1];
 let gp = null;         // { worldIndex, totals: {id: puntos}, lastOrder, recorded }
 
-function startGrandPrix() {
+function startGrandPrix(mapList) {
   const totals = {};
   CHARACTERS.forEach((c) => { totals[c.id] = 0; });
-  gp = { worldIndex: 0, totals, lastOrder: null, recorded: false };
+  gp = {
+    mapList: mapList && mapList.length ? mapList : [0],
+    mapPos: 0,
+    worldIndex: (mapList && mapList.length ? mapList : [0])[0],
+    totals, lastOrder: null, recorded: false,
+  };
 }
 
 // Suma los puntos del mundo recién corrido (se llama una sola vez por carrera)
@@ -364,7 +381,104 @@ function renderCharSelect() {
 function confirmCharacter() {
   selectedCharacter = CHARACTERS[charIndex];
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
-  startGrandPrix();           // arranca el Gran Premio de 3 mundos
+  // Tras elegir personaje, se va a la selección de mapa
+  cupIndex = 0;
+  showScreen("mapselect");
+  renderMapSelect();
+}
+
+// ---------- MAP SELECT ----------
+// Clic en las copas (solo las desbloqueadas)
+document.querySelectorAll("#screen-mapselect .cup-box").forEach((box, i) => {
+  box.addEventListener("click", () => {
+    if (CUPS[i].locked) return;
+    cupIndex = i; renderMapSelect();
+  });
+  box.addEventListener("dblclick", () => { if (!CUPS[i].locked) confirmCup(); });
+});
+
+function renderMapSelect() {
+  const boxes = document.querySelectorAll("#screen-mapselect .cup-box");
+  boxes.forEach((box, i) => {
+    box.classList.toggle("selected", i === cupIndex && !CUPS[i].locked);
+  });
+  renderPreviews(CUPS[cupIndex].maps);
+}
+
+// Muestra la vista previa: si la copa tiene varios mapas, dibuja los tres
+// trazados (con su nombre) para ver cómo son las pistas. Si está bloqueada, "?".
+function renderPreviews(maps) {
+  const cont = document.getElementById("map-previews");
+  if (!cont) return;
+  cont.innerHTML = "";
+  const list = maps && maps.length ? maps : [-1];
+  list.forEach((wi) => {
+    const wrap = document.createElement("div");
+    wrap.className = "map-thumb";
+    const cv = document.createElement("canvas");
+    cv.width = 260; cv.height = wi >= 0 && maps.length > 1 ? 110 : 150;
+    wrap.appendChild(cv);
+    if (wi >= 0) {
+      const lb = document.createElement("div");
+      lb.className = "thumb-label";
+      lb.textContent = `${maps.length > 1 ? (maps.indexOf(wi) + 1) + ". " : ""}${WORLDS[wi].subtitle}`;
+      wrap.appendChild(lb);
+    }
+    cont.appendChild(wrap);
+    drawMapPreview(cv, wi);
+  });
+}
+
+// Dibuja el trazado de un mapa en el canvas dado
+function drawMapPreview(cv, worldIndex) {
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  if (worldIndex < 0) {
+    ctx.fillStyle = "#1a1030"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#6a5a9a"; ctx.font = "bold 40px 'Courier New'";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("?", W / 2, H / 2);
+    return;
+  }
+  setWorld(worldIndex);                 // fija la curva del mapa a previsualizar
+  const pts = minimapPoints(180);
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const p of pts) {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+  }
+  const pad = 16;
+  const sc = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
+  const ox = (W - (maxX - minX) * sc) / 2 - minX * sc;
+  const oy = (H - (maxZ - minZ) * sc) / 2 - minZ * sc;
+  const toXY = (x, z) => [x * sc + ox, z * sc + oy];
+
+  // fondo: césped
+  ctx.fillStyle = "#4bb04b"; ctx.fillRect(0, 0, W, H);
+  // cinta de asfalto con grosor proporcional al ancho real de la pista
+  ctx.lineJoin = "round"; ctx.lineCap = "round";
+  const roadPx = Math.max(7, ROAD_WIDTH * sc);
+  const path = () => {
+    ctx.beginPath();
+    pts.forEach((p, i) => { const [X, Y] = toXY(p.x, p.z); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+    ctx.closePath();
+  };
+  ctx.strokeStyle = "#2f2f33"; ctx.lineWidth = roadPx + 3; path(); ctx.stroke();
+  ctx.strokeStyle = "#6a6a70"; ctx.lineWidth = roadPx; path(); ctx.stroke();
+  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(1.2, roadPx * 0.12);
+  ctx.setLineDash([5, 7]); path(); ctx.stroke();
+  ctx.setLineDash([]);
+  // punto de salida (rojo)
+  const [sX, sY] = toXY(pts[0].x, pts[0].z);
+  const m = Math.max(4, roadPx * 0.6);
+  ctx.fillStyle = "#e23b3b"; ctx.fillRect(sX - m / 2, sY - m / 2, m, m);
+}
+
+function confirmCup() {
+  const cup = CUPS[cupIndex];
+  if (!cup || cup.locked || !cup.maps) return;
+  startGrandPrix(cup.maps);   // corre la copa (sus mapas en orden)
   showWorldIntro();
 }
 
@@ -372,7 +486,7 @@ function confirmCharacter() {
 function showWorldIntro() {
   const w = WORLDS[gp.worldIndex];
   document.getElementById("worldintro-progress").textContent =
-    `MUNDO ${gp.worldIndex + 1} DE ${WORLDS.length}`;
+    gp.mapList.length > 1 ? `CARRERA ${gp.mapPos + 1} DE ${gp.mapList.length}` : "CARRERA";
   document.getElementById("worldintro-title").textContent = w.name;
   document.getElementById("worldintro-name").textContent = w.subtitle;
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
@@ -396,9 +510,11 @@ function startRace() {
 // ---------- STANDINGS (acumulado entre mundos) ----------
 function showStandings() {
   const ranking = gpRanking();
-  const isLast = gp.worldIndex >= WORLDS.length - 1;
+  const isLast = gp.mapPos >= gp.mapList.length - 1;
   document.getElementById("standings-head").textContent =
-    `CLASIFICACIÓN · MUNDO ${gp.worldIndex + 1} DE ${WORLDS.length}`;
+    gp.mapList.length > 1
+      ? `CLASIFICACIÓN · CARRERA ${gp.mapPos + 1} DE ${gp.mapList.length}`
+      : "CLASIFICACIÓN";
   const listEl = document.getElementById("standings-list");
   listEl.innerHTML = "";
   ranking.forEach((e, i) => {
@@ -442,10 +558,11 @@ function showChampion() {
 
 // Avanza tras ver la clasificación: siguiente mundo o campeón final
 function advanceAfterStandings() {
-  if (gp.worldIndex >= WORLDS.length - 1) {
+  if (gp.mapPos >= gp.mapList.length - 1) {
     showChampion();
   } else {
-    gp.worldIndex += 1;
+    gp.mapPos += 1;
+    gp.worldIndex = gp.mapList[gp.mapPos];
     showWorldIntro();
   }
 }
@@ -489,9 +606,19 @@ window.addEventListener("keydown", (e) => {
       break;
     }
 
+    case "mapselect": {
+      const unlocked = CUPS.map((c, i) => i).filter((i) => !CUPS[i].locked);
+      const cur = Math.max(0, unlocked.indexOf(cupIndex));
+      if (e.code === "ArrowRight") { cupIndex = unlocked[Math.min(unlocked.length - 1, cur + 1)]; renderMapSelect(); }
+      if (e.code === "ArrowLeft") { cupIndex = unlocked[Math.max(0, cur - 1)]; renderMapSelect(); }
+      if (e.code === "Enter") confirmCup();
+      if (e.code === "Escape") showScreen("select");
+      break;
+    }
+
     case "worldintro":
       if (e.code === "Enter") startRace();
-      if (e.code === "Escape") showScreen("select");
+      if (e.code === "Escape") { showScreen("mapselect"); renderMapSelect(); }
       break;
 
     case "race":

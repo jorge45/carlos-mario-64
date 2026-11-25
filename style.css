@@ -146,6 +146,84 @@ html, body {
   letter-spacing: 1px;
 }
 
+/* ---------- MAP SELECT ---------- */
+#screen-mapselect {
+  justify-content: flex-start;
+  gap: 1.6vh;
+  padding-top: 3vh;
+  background: radial-gradient(circle at 50% 38%, #6b5aa6 0%, #3b2d63 55%, #241a3f 100%);
+}
+.map-select-title { margin-bottom: 0.5vh; }
+.cup-row { display: flex; gap: 1.6vw; }
+.cup-box {
+  width: 15vw;
+  max-width: 190px;
+  min-width: 120px;
+  padding: 1vh 0;
+  background: #0c0c14;
+  border: 4px solid #2b2b3a;
+  border-radius: 5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.cup-box.selected { border-color: #ff3df0; box-shadow: 0 0 16px #ff3df0; }
+.cup-box.locked { opacity: 0.4; }
+.cup-icon { font-size: 2.2vw; line-height: 1; }
+.cup-name { font-size: 1vw; font-weight: 900; letter-spacing: 1px; color: #ff5df5; }
+.cup-box.selected .cup-name { color: #ff9af9; }
+
+.mapselect-body { display: flex; gap: 3vw; align-items: flex-start; margin-top: 1vh; }
+.map-preview { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.map-previews { display: flex; flex-direction: column; gap: 6px; }
+.map-thumb { position: relative; line-height: 0; }
+.map-thumb canvas {
+  width: 22vw;
+  max-width: 300px;
+  height: auto;
+  display: block;
+  background: #4bb04b;
+  border: 3px solid #000;
+  border-radius: 4px;
+}
+.map-thumb.selectable { cursor: pointer; }
+.thumb-label {
+  position: absolute;
+  left: 6px;
+  top: 4px;
+  font-size: max(0.8vw, 10px);
+  font-weight: 900;
+  letter-spacing: 1px;
+  color: #fff;
+  line-height: 1;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000;
+}
+.map-cc {
+  background: #000;
+  color: #ff8a3d;
+  font-weight: 900;
+  font-size: 1.6vw;
+  padding: 4px 16px;
+  font-style: italic;
+  letter-spacing: 1px;
+}
+.map-list { display: flex; flex-direction: column; gap: 10px; width: 30vw; max-width: 430px; }
+.map-item {
+  background: #000;
+  border: 3px solid #333;
+  color: #39ff5a;
+  font-weight: 900;
+  font-size: 1.7vw;
+  letter-spacing: 1px;
+  text-align: center;
+  padding: 10px 0;
+  cursor: pointer;
+}
+.map-item.selected { color: #ffe600; border-color: #ffe600; box-shadow: 0 0 12px rgba(255, 230, 0, 0.5); }
+.map-item.locked { color: #4a4a60; border-color: #222; cursor: default; }
+
 /* ---------- CHARACTER SELECT ---------- */
 .player-select-title { margin-bottom: 14px; }
 .char-grid {
@@ -252,34 +330,47 @@ html, body {
   left: 16px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
 }
 .pos-slot {
   display: flex;
   align-items: center;
-  gap: 6px;
 }
-.pos-num {
-  font-size: 1.1vw;
-  font-weight: 900;
-  color: #fff;
-  text-shadow: 1px 1px 0 #000;
-  width: 1.1vw;
-  text-align: right;
+/* Marco con la foto y el número superpuesto en la esquina (estilo MK64) */
+.pos-frame {
+  position: relative;
+  width: 3.4vw;
+  height: 3.4vw;
+  min-width: 40px;
+  min-height: 40px;
+  border: 3px solid #35d24a;
+  border-radius: 5px;
+  background: #000;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.6);
+  overflow: hidden;
 }
 .pos-face {
-  width: 3vw;
-  height: 3vw;
-  min-width: 34px;
-  min-height: 34px;
+  width: 100%;
+  height: 100%;
   object-fit: cover;
-  border: 3px solid #7a5cff;
-  border-radius: 4px;
-  background: #000;
+  display: block;
 }
-.pos-slot.is-player .pos-face {
+.pos-num {
+  position: absolute;
+  left: -2px;
+  bottom: -3px;
+  font-size: max(1.4vw, 15px);
+  font-weight: 900;
+  font-style: italic;
+  color: #fff;
+  line-height: 1;
+  padding: 0 3px;
+  text-shadow: 2px 2px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000;
+}
+/* El jugador resalta con marco azul brillante */
+.pos-slot.is-player .pos-frame {
   border-color: #3ea7ff;
-  box-shadow: 0 0 10px #3ea7ff;
+  box-shadow: 0 0 12px #3ea7ff, 0 2px 4px rgba(0, 0, 0, 0.6);
 }
 
 #hud-lap {
