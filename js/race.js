@@ -1938,7 +1938,11 @@ class Race {
         if (this.star > 0) {
           // SUPERESTRELLA: el jugador no frena, el rival sale girando
           r.lateral -= dir * overlap;
-          if (!r.hitPlayer) { this._spinOut(r, 1.4); this.shake = 0.1; if (window.playBump) window.playBump(); }
+          if (!r.hitPlayer) {
+            this._spinOut(r, 1.4); this.shake = 0.1;
+            if (window.playBump) window.playBump();
+            if (window.playCrash) window.playCrash(0);   // choque encima: fuerte
+          }
         } else {
           this.lateral += dir * overlap * 0.5;   // separación (cada frame)
           r.lateral -= dir * overlap * 0.5;
@@ -1948,6 +1952,7 @@ class Race {
             r.bumpTimer = 0.5;
             this.shake = 0.12;                     // vibración sutil, un toque
             if (window.playBump) window.playBump();
+            if (window.playCrash) window.playCrash(0);   // choque encima: fuerte
           }
         }
         r.hitPlayer = true;
@@ -1972,6 +1977,7 @@ class Race {
           if (!a[key]) {                          // instante del golpe entre rivales
             a.speed *= 0.6; b.speed *= 0.6;
             a.bumpTimer = 0.4; b.bumpTimer = 0.4;
+            // (sin sonido de choque: solo suena cuando el jugador golpea)
           }
           a[key] = true;
         } else {

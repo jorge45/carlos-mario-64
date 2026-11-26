@@ -77,13 +77,31 @@ function gpRanking() {
     .sort((a, b) => b.points - a.points);
 }
 
-// ---------- MÚSICA DE FONDO (Octavio Mesa) ----------
-const bgMusic = new Audio(encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"));
+// ---------- MÚSICA DE FONDO: cada mundo con su propia canción ----------
+// Índice del array = mundo (0,1,2). Si un mundo no tiene su propia pista, se
+// usa la de Octavio Mesa como respaldo.
+const WORLD_MUSIC = [
+  encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"), // Mundo 1
+  "sonidos/mundo2_full.mp3",                                     // Mundo 2
+  "sonidos/mundo3_full.mp3",                                     // Mundo 3
+];
+const bgMusic = new Audio(WORLD_MUSIC[0]);
 bgMusic.loop = true;
 bgMusic.volume = 0.5;
 let musicStarted = false;
 let userPausedMusic = false; // true si el jugador la pausó a propósito
 const musicBtn = document.getElementById("music-toggle");
+
+// Cambia la canción según el mundo (0..2). Si ya suena esa pista, no la reinicia.
+function setMusicForWorld(worldIndex) {
+  const src = WORLD_MUSIC[worldIndex] || WORLD_MUSIC[0];
+  // src del Audio es absoluto; comparamos por el final de la ruta
+  const already = bgMusic.src && decodeURI(bgMusic.src).endsWith(decodeURI(src));
+  if (!already) {
+    bgMusic.src = src;
+    bgMusic.load();
+  }
+}
 
 function updateMusicBtn() {
   const off = bgMusic.paused || bgMusic.muted;
@@ -95,6 +113,7 @@ function startMusic() {
   ensureSfx();
   if (userPausedMusic) return;         // si el jugador la apagó, respétalo
   musicStarted = true;
+  bgMusic.currentTime = 0;             // arranca desde el inicio al empezar el mundo
   bgMusic.play().then(updateMusicBtn).catch(() => {});
 }
 function stopMusic() {
@@ -123,6 +142,7 @@ function ensureSfx() {
       .then((r) => r.arrayBuffer())
       .then((ab) => sfxCtx.decodeAudioData(ab, (b) => { bumpBuffer = b; }))
       .catch(() => {});
+    loadCrashBuffers();   // carga los clips de choque A/B una sola vez
   }
   if (sfxCtx.state === "suspended") sfxCtx.resume();
   return sfxCtx;
@@ -144,6 +164,43 @@ function playBump() {
   }
 }
 window.playBump = playBump;
+
+// ---------- SONIDO DE CHOQUE REAL (clip de YouTube, alterna A/B) ----------
+// Suena cuando un kart se estrella. Se oye más fuerte cuanto más cerca está el
+// choque del jugador y baja con la distancia (atenuación espacial).
+let crashBuffers = [];        // [choqueA, choqueB] decodificados
+let lastCrash = 0;            // antirrebote
+function loadCrashBuffers() {
+  if (!sfxCtx) return;
+  ["sonidos/choqueA.mp3", "sonidos/choqueB.mp3"].forEach((url, i) => {
+    fetch(url)
+      .then((r) => r.arrayBuffer())
+      .then((ab) => sfxCtx.decodeAudioData(ab, (b) => { crashBuffers[i] = b; }))
+      .catch(() => {});
+  });
+}
+// dist = distancia del choque al jugador (unidades de mundo). 0 = encima.
+function playCrash(dist = 0) {
+  const ctx = ensureSfx();
+  if (!ctx) return;
+  const now = performance.now();
+  if (now - lastCrash < 80) return;     // evita solapes molestos
+  lastCrash = now;
+  const buf = crashBuffers[Math.random() < 0.5 ? 0 : 1];
+  if (!buf) return;
+  // Atenuación: full hasta ~6 u., se apaga hacia ~90 u. (nada más lejos)
+  const FALLOFF = 90;
+  let vol = 1 - Math.max(0, dist - 6) / FALLOFF;
+  vol = Math.max(0, Math.min(1, vol));
+  if (vol <= 0.02) return;              // demasiado lejos: ni suena
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  const g = ctx.createGain();
+  g.gain.value = vol * 0.95;
+  src.connect(g).connect(ctx.destination);
+  src.start();
+}
+window.playCrash = playCrash;
 
 // Sonido de recoger la caja mágica (chirp sintetizado, sin archivo)
 function playItem() {
@@ -504,6 +561,7 @@ function startRace() {
   const grid = gridForCurrentRace();
   currentRace = new Race(canvas, selectedCharacter, (order) => recordRaceResult(order), grid);
   currentRace.start();
+  setMusicForWorld(gp.worldIndex); // cada mundo con su propia canción
   startMusic(); // la canción arranca aquí, al iniciar la carrera
 }
 
