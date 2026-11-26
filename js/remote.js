@@ -1,0 +1,284 @@
+// =============================================================================
+//  Puente del control remoto (lado del JUEGO, corre en el PC)
+//  -----------------------------------------------------------
+//  - Se conecta al relay WebSocket como rol "game".
+//  - Recibe las pulsaciones del celular y las convierte en teclas sintéticas
+//    (KeyboardEvent) que el juego YA entiende, sin tocar su lógica.
+//  - El mapeo cambia según el contexto: en los menús A=Enter y B=Escape;
+//    dentro de la carrera A=acelerar y B=derrape/poder.
+//  - Muestra un QR en pantalla para escanear con el celular.
+// =============================================================================
+
+(function () {
+  "use strict";
+
+  // ---- ¿Estamos corriendo una carrera (no en menú ni en resultados)? ----
+  function isRacing() {
+    return (
+      typeof state !== "undefined" && state === "race" &&
+      typeof currentRace !== "undefined" && currentRace && !currentRace.finished
+    );
+  }
+
+  // ---- Mapeo de botón del control -> código(s) de tecla del juego ----
+  // Devuelve un array de descriptores { code, key }.
+  function mapButton(button) {
+    const K = (code, key) => ({ code, key });
+    if (isRacing()) {
+      switch (button) {
+        case "UP":    return [K("ArrowUp", "ArrowUp")];
+        case "DOWN":  return [K("ArrowDown", "ArrowDown")];
+        case "LEFT":  return [K("ArrowLeft", "ArrowLeft")];
+        case "RIGHT": return [K("ArrowRight", "ArrowRight")];
+        case "A":     return [K("ArrowUp", "ArrowUp")];   // acelerar
+        case "B":     return [K("Space", " ")];           // derrape / usar poder
+      }
+    } else {
+      // Menús, selección, resultados, standings…
+      switch (button) {
+        case "UP":    return [K("ArrowUp", "ArrowUp")];
+        case "DOWN":  return [K("ArrowDown", "ArrowDown")];
+        case "LEFT":  return [K("ArrowLeft", "ArrowLeft")];
+        case "RIGHT": return [K("ArrowRight", "ArrowRight")];
+        case "A":     return [K("Enter", "Enter")];       // confirmar / avanzar
+        case "B":     return [K("Escape", "Escape")];     // volver
+      }
+    }
+    return [];
+  }
+
+  // ---- Conteo de referencias por código de tecla ----
+  // Varios botones pueden mapear a la misma tecla (p.ej. UP y A -> ArrowUp).
+  // Solo emitimos keydown al pasar de 0->1 y keyup al pasar de 1->0, para que
+  // soltar un botón no "suelte" una tecla que otro botón sigue manteniendo.
+  const codeCount = new Map();         // code -> nº de botones que la mantienen
+  const activeByButton = new Map();    // button -> [descriptores] con los que bajó
+
+  function keyEvent(type, d) {
+    const ev = new KeyboardEvent(type, {
+      code: d.code,
+      key: d.key,
+      bubbles: true,
+      cancelable: true,
+    });
+    window.dispatchEvent(ev);
+  }
+
+  function pressButton(button) {
+    if (activeByButton.has(button)) return; // ya estaba abajo
+    const descs = mapButton(button);
+    activeByButton.set(button, descs);
+    for (const d of descs) {
+      const n = (codeCount.get(d.code) || 0) + 1;
+      codeCount.set(d.code, n);
+      if (n === 1) keyEvent("keydown", d);
+    }
+  }
+
+  function releaseButton(button) {
+    const descs = activeByButton.get(button);
+    if (!descs) return;
+    activeByButton.delete(button);
+    for (const d of descs) {
+      const n = (codeCount.get(d.code) || 1) - 1;
+      if (n <= 0) {
+        codeCount.delete(d.code);
+        keyEvent("keyup", d);
+      } else {
+        codeCount.set(d.code, n);
+      }
+    }
+  }
+
+  function releaseAll() {
+    Array.from(activeByButton.keys()).forEach(releaseButton);
+  }
+
+  // =========================================================================
+  //  WebSocket (rol "game")
+  // =========================================================================
+  const WS_URL = (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+  let ws = null;
+  let padConnected = false;
+
+  function connect() {
+    try { ws = new WebSocket(WS_URL); } catch (e) { setTimeout(connect, 1200); return; }
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ t: "hello", role: "game" }));
+    };
+
+    ws.onmessage = (ev) => {
+      let msg; try { msg = JSON.parse(ev.data); } catch (_) { return; }
+      if (msg.t === "btn") {
+        if (msg.p) pressButton(msg.b);
+        else releaseButton(msg.b);
+      } else if (msg.t === "presence" && msg.role === "pad") {
+        padConnected = msg.count > 0;
+        updateBadge();
+      }
+    };
+
+    ws.onclose = () => {
+      padConnected = false;
+      releaseAll();
+      updateBadge();
+      setTimeout(connect, 1200);
+    };
+    ws.onerror = () => { try { ws.close(); } catch (_) {} };
+  }
+
+  // Si el navegador del PC pierde el foco, suelta todo.
+  window.addEventListener("blur", releaseAll);
+
+  // =========================================================================
+  //  Panel con el QR para escanear desde el celular
+  // =========================================================================
+  let badgeEl = null;
+
+  function buildPanel(controlUrl) {
+    const panel = document.createElement("div");
+    panel.id = "remote-panel";
+    const qrSrc =
+      "https://api.qrserver.com/v1/create-qr-code/?size=190x190&margin=0&data=" +
+      encodeURIComponent(controlUrl);
+    panel.innerHTML =
+      '<div class="rp-title">📱 JUEGA CON EL CELULAR</div>' +
+      '<div class="rp-qr"><img alt="QR del control" src="' + qrSrc + '" ' +
+        'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'"/>' +
+        '<div class="rp-qrfail">No cargó el QR.<br>Abre a mano la dirección de abajo 👇</div>' +
+      '</div>' +
+      '<div class="rp-url">' + controlUrl + '</div>' +
+      '<button type="button" id="remote-sound">🔊 Activar sonido</button>' +
+      '<div class="rp-status"><span id="remote-led"></span><span id="remote-status-text">Sin control</span></div>' +
+      '<button type="button" id="remote-collapse" aria-label="Ocultar">—</button>';
+    document.body.appendChild(panel);
+
+    badgeEl = {
+      led: panel.querySelector("#remote-led"),
+      text: panel.querySelector("#remote-status-text"),
+    };
+
+    // Botón para desbloquear el audio del juego (requiere un click real en el PC)
+    const soundBtn = panel.querySelector("#remote-sound");
+    soundBtn.addEventListener("click", () => {
+      if (window.unlockAllAudio) window.unlockAllAudio();
+      soundBtn.textContent = "🔊 Sonido activado";
+      soundBtn.classList.add("done");
+      setTimeout(() => { soundBtn.style.display = "none"; }, 1400);
+    });
+
+    // Plegar / desplegar
+    const collapse = panel.querySelector("#remote-collapse");
+    collapse.addEventListener("click", () => {
+      panel.classList.toggle("collapsed");
+      collapse.textContent = panel.classList.contains("collapsed") ? "📱" : "—";
+    });
+
+    updateBadge();
+    watchScreens(panel);
+  }
+
+  function updateBadge() {
+    if (!badgeEl) return;
+    badgeEl.led.classList.toggle("on", padConnected);
+    badgeEl.text.textContent = padConnected ? "Control conectado" : "Sin control";
+  }
+
+  // Oculta el panel durante la carrera (para no tapar el juego).
+  function watchScreens(panel) {
+    const raceScreen = document.getElementById("screen-race");
+    const sync = () => {
+      const racing = raceScreen && raceScreen.classList.contains("active");
+      panel.classList.toggle("hidden-during-race", !!racing);
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    document.querySelectorAll(".screen").forEach((s) =>
+      mo.observe(s, { attributes: true, attributeFilter: ["class"] })
+    );
+  }
+
+  function injectStyles() {
+    const css = document.createElement("style");
+    css.textContent = `
+      #remote-panel {
+        position: fixed; right: 14px; bottom: 14px; z-index: 9999;
+        width: 230px; padding: 14px; border-radius: 16px;
+        background: rgba(15,15,18,0.92);
+        border: 1px solid rgba(255,255,255,0.1);
+        box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+        color: #f4f4f5; font-family: system-ui, sans-serif;
+        backdrop-filter: blur(6px);
+        transition: opacity 0.25s ease, transform 0.25s ease;
+      }
+      #remote-panel.hidden-during-race { opacity: 0; pointer-events: none; transform: translateY(12px); }
+      #remote-panel .rp-title {
+        font-size: 11px; font-weight: 800; letter-spacing: 0.08em;
+        text-align: center; color: #e4e4e7; margin-bottom: 10px;
+      }
+      #remote-panel .rp-qr {
+        background: #fff; border-radius: 10px; padding: 8px;
+        display: flex; align-items: center; justify-content: center;
+      }
+      #remote-panel .rp-qr img { display: block; width: 100%; height: auto; image-rendering: pixelated; }
+      #remote-panel .rp-qrfail { display: none; color: #18181b; font-size: 11px; text-align: center; font-weight:600; }
+      #remote-panel .rp-url {
+        margin-top: 9px; font-family: ui-monospace, Menlo, monospace;
+        font-size: 12px; text-align: center; color: #a1a1aa;
+        word-break: break-all; line-height: 1.35;
+      }
+      #remote-panel .rp-status {
+        margin-top: 10px; display: flex; align-items: center; justify-content: center; gap: 7px;
+        font-size: 11px; color: #a1a1aa;
+      }
+      #remote-panel #remote-led {
+        width: 8px; height: 8px; border-radius: 50%; background: #52525b; transition: all 0.2s;
+      }
+      #remote-panel #remote-led.on { background: #34d399; box-shadow: 0 0 8px #34d399; }
+      #remote-panel #remote-sound {
+        margin-top: 10px; width: 100%; padding: 8px 10px; border-radius: 10px;
+        background: #1f2937; border: 1px solid rgba(255,255,255,0.12);
+        color: #e4e4e7; font-size: 12px; font-weight: 700; cursor: pointer;
+        transition: background 0.15s ease;
+      }
+      #remote-panel #remote-sound:hover { background: #374151; }
+      #remote-panel #remote-sound.done { background: #065f46; color: #d1fae5; }
+      #remote-panel.collapsed #remote-sound { display: none; }
+      #remote-panel #remote-collapse {
+        position: absolute; top: 8px; right: 10px;
+        background: transparent; border: none; color: #71717a;
+        font-size: 16px; line-height: 1; cursor: pointer; padding: 2px 4px;
+      }
+      #remote-panel.collapsed { width: auto; padding: 8px 10px; }
+      #remote-panel.collapsed .rp-title,
+      #remote-panel.collapsed .rp-qr,
+      #remote-panel.collapsed .rp-url,
+      #remote-panel.collapsed .rp-status { display: none; }
+      @media (max-width: 640px) { #remote-panel { display: none; } }
+    `;
+    document.head.appendChild(css);
+  }
+
+  // =========================================================================
+  //  Arranque
+  // =========================================================================
+  function init() {
+    injectStyles();
+    // Pregunta al servidor su dirección de red para pintar el QR.
+    fetch("/whoami")
+      .then((r) => r.json())
+      .then((info) => buildPanel(info.control))
+      .catch(() => {
+        // Si no hay /whoami (p.ej. se sirvió con otro servidor), usa el host actual.
+        buildPanel(location.origin.replace(/\/$/, "") + "/control");
+      });
+    connect();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

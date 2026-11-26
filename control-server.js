@@ -1,0 +1,297 @@
+// =============================================================================
+//  Carlos Mario 64 — Servidor del control remoto por celular
+//  -----------------------------------------------------------
+//  Un único servidor Node SIN dependencias (solo módulos nativos) que:
+//    1. Sirve el juego completo (index.html, js, css, imágenes, sonidos…).
+//    2. Sirve la página del control en  /control
+//    3. Hace de "relay" WebSocket: reenvía las pulsaciones del celular (pad)
+//       al navegador del PC donde corre el juego (game).
+//    4. Expone /whoami con la URL de red local para pintar el QR.
+//
+//  Arráncalo con:  node control-server.js
+// =============================================================================
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const crypto = require("crypto");
+const os = require("os");
+
+const ROOT = __dirname;
+// Puerto por argumento (node control-server.js 8001) o variable PORT; si no, 8000.
+const DEFAULT_PORT = parseInt(process.argv[2] || process.env.PORT || "8000", 10);
+
+// ---------- Tipos MIME básicos ----------
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".avif": "image/avif",
+  ".gif": "image/gif",
+  ".svg": "image/svg+xml",
+  ".mp3": "audio/mpeg",
+  ".ogg": "audio/ogg",
+  ".wav": "audio/wav",
+  ".m4a": "audio/mp4",
+  ".ico": "image/x-icon",
+  ".txt": "text/plain; charset=utf-8",
+};
+
+// ---------- IP de red local (para el QR) ----------
+function getLocalIP() {
+  const ifaces = os.networkInterfaces();
+  // Preferimos rangos de red doméstica típicos.
+  for (const name of Object.keys(ifaces)) {
+    for (const net of ifaces[name]) {
+      if (net.family === "IPv4" && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return "127.0.0.1";
+}
+
+// =============================================================================
+//  SERVIDOR HTTP (archivos estáticos + rutas especiales)
+// =============================================================================
+const server = http.createServer((req, res) => {
+  const url = new URL(req.url, "http://localhost");
+  let pathname = decodeURIComponent(url.pathname);
+
+  // Ruta especial: la página del control.
+  if (pathname === "/control" || pathname === "/control/") {
+    pathname = "/control.html";
+  }
+
+  // Ruta especial: ¿cuál es mi URL de red? (para el QR del juego)
+  if (pathname === "/whoami") {
+    const ip = getLocalIP();
+    const port = server.address().port;
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify({ ip, port, control: `http://${ip}:${port}/control` }));
+    return;
+  }
+
+  if (pathname === "/") pathname = "/index.html";
+
+  // Resolución segura dentro de ROOT (evita salir de la carpeta del juego)
+  const filePath = path.normalize(path.join(ROOT, pathname));
+  if (!filePath.startsWith(ROOT)) {
+    res.writeHead(403).end("Forbidden");
+    return;
+  }
+
+  fs.stat(filePath, (err, stat) => {
+    if (err || !stat.isFile()) {
+      res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("404 — no encontrado: " + pathname);
+      return;
+    }
+    const ext = path.extname(filePath).toLowerCase();
+    res.writeHead(200, {
+      "Content-Type": MIME[ext] || "application/octet-stream",
+      "Cache-Control": "no-store",
+    });
+    fs.createReadStream(filePath).pipe(res);
+  });
+});
+
+// =============================================================================
+//  RELAY WEBSOCKET (implementación mínima, sin librerías)
+// =============================================================================
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
+const clients = new Set(); // { socket, role: 'game' | 'pad' }
+
+function wsAccept(key) {
+  return crypto
+    .createHash("sha1")
+    .update(key + WS_GUID)
+    .digest("base64");
+}
+
+// Codifica un texto como frame WebSocket del servidor (sin máscara).
+function encodeFrame(text) {
+  const payload = Buffer.from(text, "utf8");
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.from([0x81, len]);
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeUInt32BE(0, 2);
+    header.writeUInt32BE(len, 6);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function sendTo(client, obj) {
+  try {
+    client.socket.write(encodeFrame(JSON.stringify(obj)));
+  } catch (_) {}
+}
+
+function broadcast(role, obj, except) {
+  for (const c of clients) {
+    if (c.role === role && c !== except) sendTo(c, obj);
+  }
+}
+
+function countRole(role) {
+  let n = 0;
+  for (const c of clients) if (c.role === role) n++;
+  return n;
+}
+
+server.on("upgrade", (req, socket) => {
+  const key = req.headers["sec-websocket-key"];
+  if (!key) {
+    socket.destroy();
+    return;
+  }
+  socket.write(
+    "HTTP/1.1 101 Switching Protocols\r\n" +
+      "Upgrade: websocket\r\n" +
+      "Connection: Upgrade\r\n" +
+      "Sec-WebSocket-Accept: " + wsAccept(key) + "\r\n\r\n"
+  );
+
+  const client = { socket, role: null };
+  clients.add(client);
+
+  let buffer = Buffer.alloc(0);
+
+  socket.on("data", (data) => {
+    buffer = Buffer.concat([buffer, data]);
+    // Procesa todos los frames completos que haya en el buffer.
+    while (buffer.length >= 2) {
+      const fin = (buffer[0] & 0x80) !== 0;
+      const opcode = buffer[0] & 0x0f;
+      const masked = (buffer[1] & 0x80) !== 0;
+      let len = buffer[1] & 0x7f;
+      let offset = 2;
+
+      if (len === 126) {
+        if (buffer.length < 4) return;
+        len = buffer.readUInt16BE(2);
+        offset = 4;
+      } else if (len === 127) {
+        if (buffer.length < 10) return;
+        len = Number(buffer.readBigUInt64BE(2));
+        offset = 10;
+      }
+
+      const maskLen = masked ? 4 : 0;
+      if (buffer.length < offset + maskLen + len) return; // frame incompleto
+
+      let payload;
+      if (masked) {
+        const mask = buffer.slice(offset, offset + 4);
+        payload = Buffer.alloc(len);
+        const body = buffer.slice(offset + 4, offset + 4 + len);
+        for (let i = 0; i < len; i++) payload[i] = body[i] ^ mask[i & 3];
+      } else {
+        payload = buffer.slice(offset, offset + len);
+      }
+      buffer = buffer.slice(offset + maskLen + len);
+
+      if (opcode === 0x8) {
+        // close
+        socket.end();
+        return;
+      } else if (opcode === 0x9) {
+        // ping -> pong
+        socket.write(Buffer.concat([Buffer.from([0x8a, 0x00])]));
+        continue;
+      } else if (opcode === 0x1 && fin) {
+        handleMessage(client, payload.toString("utf8"));
+      }
+    }
+  });
+
+  const cleanup = () => {
+    if (!clients.has(client)) return;
+    clients.delete(client);
+    // Avisa a la otra parte que alguien se fue.
+    if (client.role === "pad") {
+      broadcast("game", { t: "presence", role: "pad", count: countRole("pad") });
+    } else if (client.role === "game") {
+      broadcast("pad", { t: "presence", role: "game", count: countRole("game") });
+    }
+  };
+  socket.on("close", cleanup);
+  socket.on("error", cleanup);
+  socket.on("end", cleanup);
+});
+
+function handleMessage(client, raw) {
+  let msg;
+  try {
+    msg = JSON.parse(raw);
+  } catch (_) {
+    return;
+  }
+
+  if (msg.t === "hello") {
+    client.role = msg.role === "game" ? "game" : "pad";
+    // Confirma al recién llegado cuántos del otro lado hay conectados.
+    const otherRole = client.role === "pad" ? "game" : "pad";
+    sendTo(client, { t: "presence", role: otherRole, count: countRole(otherRole) });
+    // Y avisa al otro lado que apareció.
+    broadcast(otherRole, { t: "presence", role: client.role, count: countRole(client.role) });
+    return;
+  }
+
+  if (msg.t === "btn") {
+    // El celular manda pulsaciones -> se reenvían a todos los juegos.
+    if (client.role !== "game") broadcast("game", msg);
+    return;
+  }
+
+  if (msg.t === "ping") {
+    sendTo(client, { t: "pong" });
+  }
+}
+
+// =============================================================================
+//  ARRANQUE (busca un puerto libre a partir del 8000)
+// =============================================================================
+function listen(port) {
+  server.once("error", (err) => {
+    if (err.code === "EADDRINUSE" && port < DEFAULT_PORT + 50) {
+      listen(port + 1);
+    } else {
+      console.error("No pude arrancar el servidor:", err.message);
+      process.exit(1);
+    }
+  });
+  server.listen(port, () => {
+    const ip = getLocalIP();
+    console.log("");
+    console.log("  🏁  CARLOS MARIO 64  —  con control por celular");
+    console.log("  ---------------------------------------------------");
+    console.log("  En este PC (el juego):   http://localhost:" + port);
+    console.log("  Control (celular, QR):   http://" + ip + ":" + port + "/control");
+    console.log("  ---------------------------------------------------");
+    console.log("  El PC y el celular deben estar en la MISMA red WiFi.");
+    console.log("  Deja esta ventana abierta mientras juegas.");
+    console.log("");
+  });
+}
+
+listen(DEFAULT_PORT);

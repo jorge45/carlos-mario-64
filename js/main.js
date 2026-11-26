@@ -362,9 +362,40 @@ function playPowerUse() {
 }
 window.playPowerUse = playPowerUse;
 
-// precalienta el AudioContext (para el golpe) con la primera interacción
-window.addEventListener("pointerdown", ensureSfx);
-window.addEventListener("keydown", ensureSfx);
+// Desbloqueo de audio: los <audio> HTML (música, trueno, rempálago, inicio)
+// quedan bloqueados por el navegador hasta que haya un gesto REAL en el PC.
+// Al jugar solo desde el celular ese gesto no ocurre y, por ejemplo, el trueno
+// se queda mudo. Esta función "ceba" cada clip (play+pause en silencio) para
+// dejarlos listos. Debe llamarse desde un gesto real (click/tecla en el PC) o
+// desde el botón "activar sonido" del panel del control.
+let audioUnlocked = false;
+function primeAudioEl(a) {
+  if (!a || !a.paused) return;
+  try {
+    const wasMuted = a.muted;
+    a.muted = true;
+    const p = a.play();
+    const restore = () => { try { a.pause(); a.currentTime = 0; a.muted = wasMuted; } catch (_) {} };
+    if (p && p.then) p.then(restore).catch(() => { a.muted = wasMuted; });
+    else restore();
+  } catch (_) {}
+}
+function unlockAllAudio() {
+  if (audioUnlocked) return;
+  const ctx = ensureSfx();
+  if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+  [rayoSound, rempalagoSound, startSound, bgMusic].forEach(primeAudioEl);
+  // Voces de los personajes (se crean más abajo; ya existen cuando esto corre).
+  if (typeof charVoices !== "undefined") Object.values(charVoices).forEach(primeAudioEl);
+  audioUnlocked = true;
+}
+window.unlockAllAudio = unlockAllAudio;
+
+// precalienta el AudioContext (para el golpe) con la primera interacción.
+// Solo los gestos REALES (isTrusted) sirven para desbloquear audio; las teclas
+// sintéticas del control del celular no cuentan para el navegador.
+window.addEventListener("pointerdown", (e) => { ensureSfx(); if (e.isTrusted) unlockAllAudio(); });
+window.addEventListener("keydown", (e) => { ensureSfx(); if (e.isTrusted) unlockAllAudio(); });
 
 // ---------- VOCES DE PERSONAJE (al seleccionar en la pantalla de personajes) ----------
 const charVoices = {};
