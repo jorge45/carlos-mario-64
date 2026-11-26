@@ -96,10 +96,11 @@ const WORLDS = [
         [ 300,-150,  0],   // 12 esquina superior-der
         [ 250, -35,  0],   // 13 pellizco der
         [ 325,  65,  0],   // 14 panza derecha
-        [ 260, 170,  0],   // 15 baja por la derecha
-        [ 150, 240,  0],   // 16 esquina inferior-der
-        [  40, 150,  0],   // 17 horquilla inferior
-        [ -20, 240,  0],   // 18 vuelve a la recta de meta
+        [ 280, 170,  0],   // 15 baja por la derecha
+        [ 210, 240,  0],   // 16 esquina inferior-der (entra a la recta de meta)
+        // La recta de meta es un tramo limpio z=240 desde aquí hasta el punto 0.
+        // (Antes había una horquilla que se doblaba sobre la meta y hacía que
+        //  la parrilla de salida apareciera dentro de un muro cruzado.)
       ];
       return P.map((p) => new THREE.Vector3(p[0], p[2], p[1]));
     },
