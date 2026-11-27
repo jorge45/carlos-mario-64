@@ -12,11 +12,23 @@ const screens = {
 };
 
 let state = "title";
-let modeIndex = 0; // 0 = 1 jugador, 1 = 2 jugadores (deshabilitado)
+let modeIndex = 0; // 0 = 1 jugador, 1 = 2 jugadores (pantalla dividida)
 let charIndex = 0;
 let cupIndex = 0;  // copa seleccionada en el MAP SELECT
-let selectedCharacter = null;
+let selectedCharacter = null;        // 1er jugador (compat)
+let selectedCharacters = [];         // personajes elegidos (1 o 2)
+let numPlayers = 1;                  // 1 o 2 jugadores
+let selectingPlayer = 0;            // a quién le toca elegir (0 = J1, 1 = J2)
+let playerPicks = [null, null];     // índice de personaje elegido por cada jugador
 let currentRace = null;
+
+// ¿este id de personaje es de un jugador humano? (1 o 2 jugadores)
+function isHuman(id) {
+  if (numPlayers > 1 && selectedCharacters.length) {
+    return selectedCharacters.some((c) => c && c.id === id);
+  }
+  return selectedCharacter && selectedCharacter.id === id;
+}
 
 // ---------- COPAS ----------
 // La copa "COLOMBIA CITY" corre los tres mundos seguidos (Gran Premio). Las
@@ -456,20 +468,62 @@ CHARACTERS.forEach((c, i) => {
   charGrid.appendChild(box);
 });
 
+// Prepara la pantalla de selección al entrar (reinicia las elecciones)
+function startCharSelect() {
+  selectingPlayer = 0;
+  playerPicks = [null, null];
+  selectedCharacters = [];
+  charIndex = 0;
+  showScreen("select");   // activa la pantalla…
+  renderCharSelect();     // …para que suene la voz del 1er personaje
+}
+
 function renderCharSelect() {
   const boxes = charGrid.querySelectorAll(".char-box");
-  boxes.forEach((box, i) => box.classList.toggle("selected", i === charIndex));
+  boxes.forEach((box, i) => {
+    box.classList.toggle("selected", i === charIndex);
+    // marca el personaje ya tomado por el otro jugador (J1) y los badges
+    const takenByP1 = playerPicks[0] === i;
+    const takenByP2 = playerPicks[1] === i;
+    box.classList.toggle("taken", (takenByP1 && selectingPlayer !== 0) || (takenByP2 && selectingPlayer !== 1));
+    const badge = box.querySelector(".player-badge");
+    if (takenByP1 || takenByP2) {
+      badge.style.display = "block";
+      badge.textContent = takenByP1 ? "1" : "2";
+      badge.classList.toggle("p2", takenByP2);
+    } else {
+      badge.style.display = "none";
+    }
+  });
   const c = CHARACTERS[charIndex];
   document.getElementById("selected-face").style.backgroundImage = `url(${c.photo})`;
-  document.getElementById("selected-name").textContent = c.name;
+  const tag = numPlayers > 1 ? `J${selectingPlayer + 1}: ` : "";
+  document.getElementById("selected-name").textContent = tag + c.name;
+  // título indica quién elige en 2 jugadores
+  const title = document.querySelector(".player-select-title .title-text");
+  if (title) title.textContent = numPlayers > 1 ? `ELIGE JUGADOR ${selectingPlayer + 1}` : "PLAYER SELECT";
   // suena la voz del personaje resaltado (solo dentro de la pantalla de selección)
   if (state === "select") playCharVoice(c.id);
 }
 
 function confirmCharacter() {
-  selectedCharacter = CHARACTERS[charIndex];
+  // J2 no puede repetir el personaje de J1
+  if (numPlayers === 2 && selectingPlayer === 1 && charIndex === playerPicks[0]) return;
+
+  playerPicks[selectingPlayer] = charIndex;
+  selectedCharacters[selectingPlayer] = CHARACTERS[charIndex];
+
+  // En 2 jugadores, tras J1 le toca a J2 (no salimos de la pantalla)
+  if (numPlayers === 2 && selectingPlayer === 0) {
+    selectingPlayer = 1;
+    charIndex = playerPicks[0] === 0 ? 1 : 0;  // cursor en un personaje libre
+    renderCharSelect();
+    return;
+  }
+
+  // Listo: finaliza la selección
+  selectedCharacter = selectedCharacters[0];
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
-  // Tras elegir personaje, se va a la selección de mapa
   cupIndex = 0;
   showScreen("mapselect");
   renderMapSelect();
@@ -586,11 +640,14 @@ function startRace() {
   setWorld(gp.worldIndex);    // fija el mundo activo antes de construir la pista
   gp.recorded = false;
   showScreen("race");
-  document.getElementById("race-message").textContent = "";
   const canvas = document.getElementById("race-canvas");
   if (currentRace) currentRace.stop();
   const grid = gridForCurrentRace();
-  currentRace = new Race(canvas, selectedCharacter, (order) => recordRaceResult(order), grid);
+  // 1 jugador: pasa el personaje; 2 jugadores: pasa el array de personajes
+  const chars = numPlayers > 1 && selectedCharacters.length > 1
+    ? selectedCharacters.slice(0, numPlayers)
+    : selectedCharacter;
+  currentRace = new Race(canvas, chars, (order) => recordRaceResult(order), grid);
   currentRace.start();
   setMusicForWorld(gp.worldIndex); // cada mundo con su propia canción
   startMusic(); // la canción arranca aquí, al iniciar la carrera
@@ -607,7 +664,7 @@ function showStandings() {
   const listEl = document.getElementById("standings-list");
   listEl.innerHTML = "";
   ranking.forEach((e, i) => {
-    const me = e.character.id === selectedCharacter.id;
+    const me = isHuman(e.character.id);
     const row = document.createElement("div");
     row.className = "standings-row" + (me ? " me" : "");
     row.innerHTML =
@@ -632,7 +689,7 @@ function showChampion() {
   const listEl = document.getElementById("champ-list");
   listEl.innerHTML = "";
   ranking.forEach((e, i) => {
-    const me = e.character.id === selectedCharacter.id;
+    const me = isHuman(e.character.id);
     const row = document.createElement("div");
     row.className = "standings-row" + (me ? " me" : "") + (i === 0 ? " winner" : "");
     row.innerHTML =
@@ -657,11 +714,25 @@ function advanceAfterStandings() {
 }
 
 // ---------- INPUT GLOBAL ----------
+// En los menús aceptamos flechas + WASD y Enter/Space/F (confirmar) y Esc/G
+// (volver), para que cualquiera de los dos mandos (teclado o celular J1/J2)
+// pueda navegar.
+function navAction(code) {
+  if (code === "ArrowLeft" || code === "KeyA") return "left";
+  if (code === "ArrowRight" || code === "KeyD") return "right";
+  if (code === "ArrowUp" || code === "KeyW") return "up";
+  if (code === "ArrowDown" || code === "KeyS") return "down";
+  if (code === "Enter" || code === "Space" || code === "KeyF") return "ok";
+  if (code === "Escape" || code === "KeyG") return "back";
+  return null;
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM") { toggleMusic(); return; } // tecla M: pausar/activar música
+  const act = navAction(e.code);
   switch (state) {
     case "title":
-      if (e.code === "Enter" || e.code === "Space") {
+      if (act === "ok") {
         modeIndex = 0;
         renderModeSelect();
         showScreen("mode");
@@ -669,50 +740,55 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "mode":
-      if (e.code === "ArrowLeft") { modeIndex = 0; renderModeSelect(); }
-      if (e.code === "ArrowRight") { modeIndex = 1; renderModeSelect(); }
-      if (e.code === "Enter") {
-        if (modeIndex === 0) {
-          charIndex = 0;
-          showScreen("select");   // primero activa la pantalla…
-          renderCharSelect();     // …para que suene la voz del 1er personaje
-        }
-        // modo 2 jugadores: deshabilitado por ahora
+      if (act === "left") { modeIndex = 0; renderModeSelect(); }
+      if (act === "right") { modeIndex = 1; renderModeSelect(); }
+      if (act === "ok") {
+        numPlayers = modeIndex === 1 ? 2 : 1;
+        startCharSelect();
       }
-      if (e.code === "Escape") showScreen("title");
+      if (act === "back") showScreen("title");
       break;
 
     case "select": {
       const cols = 4;
       const prev = charIndex;
-      if (e.code === "ArrowRight") charIndex = Math.min(CHARACTERS.length - 1, charIndex + 1);
-      if (e.code === "ArrowLeft") charIndex = Math.max(0, charIndex - 1);
-      if (e.code === "ArrowDown") charIndex = Math.min(CHARACTERS.length - 1, charIndex + cols);
-      if (e.code === "ArrowUp") charIndex = Math.max(0, charIndex - cols);
+      if (act === "right") charIndex = Math.min(CHARACTERS.length - 1, charIndex + 1);
+      if (act === "left") charIndex = Math.max(0, charIndex - 1);
+      if (act === "down") charIndex = Math.min(CHARACTERS.length - 1, charIndex + cols);
+      if (act === "up") charIndex = Math.max(0, charIndex - cols);
       if (charIndex !== prev) renderCharSelect();   // solo re-suena si cambió
-      if (e.code === "Enter") confirmCharacter();
-      if (e.code === "Escape") showScreen("mode");
+      if (act === "ok") confirmCharacter();
+      if (act === "back") {
+        // en 2 jugadores, si J2 está eligiendo, Esc vuelve a la elección de J1
+        if (numPlayers === 2 && selectingPlayer === 1) {
+          selectingPlayer = 0;
+          charIndex = playerPicks[0] ?? 0;
+          renderCharSelect();
+        } else {
+          showScreen("mode");
+        }
+      }
       break;
     }
 
     case "mapselect": {
       const unlocked = CUPS.map((c, i) => i).filter((i) => !CUPS[i].locked);
       const cur = Math.max(0, unlocked.indexOf(cupIndex));
-      if (e.code === "ArrowRight") { cupIndex = unlocked[Math.min(unlocked.length - 1, cur + 1)]; renderMapSelect(); }
-      if (e.code === "ArrowLeft") { cupIndex = unlocked[Math.max(0, cur - 1)]; renderMapSelect(); }
-      if (e.code === "Enter") confirmCup();
-      if (e.code === "Escape") showScreen("select");
+      if (act === "right") { cupIndex = unlocked[Math.min(unlocked.length - 1, cur + 1)]; renderMapSelect(); }
+      if (act === "left") { cupIndex = unlocked[Math.max(0, cur - 1)]; renderMapSelect(); }
+      if (act === "ok") confirmCup();
+      if (act === "back") showScreen("select");
       break;
     }
 
     case "worldintro":
-      if (e.code === "Enter") startRace();
-      if (e.code === "Escape") { showScreen("mapselect"); renderMapSelect(); }
+      if (act === "ok") startRace();
+      if (act === "back") { showScreen("mapselect"); renderMapSelect(); }
       break;
 
     case "race":
-      // tras la meta: ENTER/ESC pasan a la clasificación del Gran Premio
-      if (currentRace && currentRace.finished && (e.code === "Enter" || e.code === "Escape")) {
+      // tras la meta: ENTER/ESC/F pasan a la clasificación del Gran Premio
+      if (currentRace && currentRace.finished && (act === "ok" || act === "back")) {
         currentRace.stop();
         showStandings();
       } else if (e.code === "Escape") {
@@ -723,11 +799,11 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "standings":
-      if (e.code === "Enter") advanceAfterStandings();
+      if (act === "ok") advanceAfterStandings();
       break;
 
     case "champion":
-      if (e.code === "Enter" || e.code === "Escape") showScreen("title");
+      if (act === "ok" || act === "back") showScreen("title");
       break;
   }
 });

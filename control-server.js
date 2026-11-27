@@ -158,6 +158,16 @@ function countRole(role) {
   return n;
 }
 
+// Asigna un "slot" de jugador (1 o 2) al celular que se conecta: el primer
+// celular libre es J1, el segundo J2. Un 3er celular comparte J1.
+function assignSlot() {
+  const used = new Set();
+  for (const c of clients) if (c.role === "pad" && c.slot) used.add(c.slot);
+  if (!used.has(1)) return 1;
+  if (!used.has(2)) return 2;
+  return 1;
+}
+
 server.on("upgrade", (req, socket) => {
   const key = req.headers["sec-websocket-key"];
   if (!key) {
@@ -249,6 +259,10 @@ function handleMessage(client, raw) {
 
   if (msg.t === "hello") {
     client.role = msg.role === "game" ? "game" : "pad";
+    if (client.role === "pad") {
+      client.slot = assignSlot();        // 1 = J1, 2 = J2
+      sendTo(client, { t: "slot", slot: client.slot }); // el celular sabe qué jugador es
+    }
     // Confirma al recién llegado cuántos del otro lado hay conectados.
     const otherRole = client.role === "pad" ? "game" : "pad";
     sendTo(client, { t: "presence", role: otherRole, count: countRole(otherRole) });
@@ -258,8 +272,11 @@ function handleMessage(client, raw) {
   }
 
   if (msg.t === "btn") {
-    // El celular manda pulsaciones -> se reenvían a todos los juegos.
-    if (client.role !== "game") broadcast("game", msg);
+    // El celular manda pulsaciones -> se reenvían a todos los juegos, con el
+    // slot del celular para que el juego sepa a qué jugador controla.
+    if (client.role !== "game") {
+      broadcast("game", { t: "btn", b: msg.b, p: msg.p, slot: client.slot || 1 });
+    }
     return;
   }
 

@@ -216,7 +216,7 @@
     <header class="pad-header">
       <div class="pad-brand">
         <span id="status-led"></span>
-        <span>CONTROL&nbsp;P1</span>
+        <span id="pad-brand-text">CONTROL</span>
       </div>
       <div class="telemetry-pill">
         <span style="color:#52525b">PC:</span>
@@ -272,6 +272,8 @@
     const led = document.getElementById("status-led");
     const connText = document.getElementById("conn-text");
     const overlay = document.getElementById("overlay");
+    const brandText = document.getElementById("pad-brand-text");
+    let mySlot = 1;   // jugador asignado por el servidor (1 o 2)
 
     let ws = null;
     let connected = false;   // socket abierto
@@ -303,6 +305,11 @@
         if (msg.t === "presence" && msg.role === "game") {
           pcPresent = msg.count > 0;
           setStatus();
+        } else if (msg.t === "slot") {
+          mySlot = msg.slot || 1;
+          brandText.textContent = "JUGADOR " + mySlot;
+          brandText.style.color = mySlot === 2 ? "#f0a" : "#6ee7b7";
+          document.body.classList.toggle("is-p2", mySlot === 2);
         }
       };
 

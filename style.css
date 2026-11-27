@@ -273,6 +273,10 @@ html, body {
   display: none;
 }
 .char-box.selected .player-badge { display: block; }
+.player-badge.p2 { background: #e84393; }
+/* Personaje ya tomado por el otro jugador (no se puede repetir) */
+.char-box.taken { opacity: 0.4; filter: grayscale(0.6); }
+.char-box.taken.selected { opacity: 0.7; }
 
 .selected-panel {
   display: flex;
@@ -323,8 +327,38 @@ html, body {
   height: 100%;
   display: block;
 }
+/* Cada jugador tiene su propia vista de HUD. Con 1 jugador ocupa toda la
+   pantalla; con 2 (pantalla dividida vertical) cada una ocupa su mitad. */
+.hud-view {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+#hud-root.split .hud-view.p1 { right: 50%; }
+#hud-root.split .hud-view.p2 { left: 50%; }
+/* Etiqueta P1 / P2 en la pantalla dividida */
+.hud-ptag {
+  position: absolute;
+  top: 8px; left: 50%; transform: translateX(-50%);
+  font-size: 1.4vw; font-weight: 900; font-style: italic;
+  color: #fff; text-shadow: 2px 2px 0 #000;
+  opacity: 0.85;
+}
+/* Línea divisoria central de la pantalla partida */
+#split-divider { display: none; }
+#hud-root.split ~ #split-divider {
+  display: block;
+  position: absolute;
+  top: 0; bottom: 0; left: 50%;
+  width: 4px; margin-left: -2px;
+  background: #000;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.35);
+  pointer-events: none;
+  z-index: 6;
+}
 /* Columna de posiciones (izquierda) estilo Mario Kart 64 */
-#hud-positions {
+.hud-view .hud-positions {
   position: absolute;
   top: 16px;
   left: 16px;
@@ -332,6 +366,8 @@ html, body {
   flex-direction: column;
   gap: 7px;
 }
+/* En pantalla dividida la columna de posiciones es más compacta */
+#hud-root.split .hud-view .hud-positions { gap: 4px; transform: scale(0.72); transform-origin: top left; }
 .pos-slot {
   display: flex;
   align-items: center;
@@ -373,7 +409,7 @@ html, body {
   box-shadow: 0 0 12px #3ea7ff, 0 2px 4px rgba(0, 0, 0, 0.6);
 }
 
-#hud-lap {
+.hud-view .hud-lap {
   position: absolute;
   top: 18px;
   left: 50%;
@@ -409,7 +445,7 @@ html, body {
 #music-toggle:hover { transform: scale(1.08); }
 #music-toggle.muted { opacity: 0.55; }
 
-#hud-time {
+.hud-view .hud-time {
   position: absolute;
   top: 18px;
   right: 70px;
@@ -422,7 +458,7 @@ html, body {
   color: transparent;
   filter: drop-shadow(2px 2px 0 #000);
 }
-#hud-place {
+.hud-view .hud-place {
   position: absolute;
   bottom: 18px;
   left: 28px;
@@ -433,11 +469,11 @@ html, body {
   text-shadow: 3px 3px 0 #000, -1px -1px 0 #000;
   line-height: 1;
 }
-#hud-place span {
+.hud-view .hud-place span {
   font-size: 2.4vw;
   vertical-align: super;
 }
-#hud-minimap {
+.hud-view .hud-minimap {
   position: absolute;
   bottom: 18px;
   right: 18px;
@@ -445,7 +481,9 @@ html, body {
   height: 180px;
   opacity: 0.9;
 }
-#race-message {
+/* En pantalla dividida el minimapa es más pequeño para no tapar la pista */
+#hud-root.split .hud-view .hud-minimap { width: 118px; height: 118px; }
+.hud-view .race-message {
   position: absolute;
   top: 40%;
   width: 100%;
@@ -458,7 +496,7 @@ html, body {
 }
 
 /* ---------- CAJA MÁGICA: poder en mano ---------- */
-#hud-item {
+.hud-view .hud-item {
   position: absolute;
   top: 14px;
   right: 50%;
@@ -474,20 +512,20 @@ html, body {
   border-radius: 14px;
   box-shadow: 0 0 16px rgba(255, 230, 0, 0.6);
 }
-#hud-item.empty {
+.hud-view .hud-item.empty {
   border-color: #666;
   box-shadow: none;
   opacity: 0.5;
 }
-#hud-item.ready { animation: itemPulse 0.5s ease-in-out infinite alternate; }
+.hud-view .hud-item.ready { animation: itemPulse 0.5s ease-in-out infinite alternate; }
 @keyframes itemPulse { from { transform: translateX(50%) scale(1); } to { transform: translateX(50%) scale(1.08); } }
-#hud-item-img {
+.hud-view .hud-item-img {
   height: 54px;
   width: auto;
   image-rendering: auto;
   filter: drop-shadow(0 2px 3px rgba(0,0,0,0.6));
 }
-#hud-item-name {
+.hud-view .hud-item-name {
   font-size: 0.85vw;
   font-weight: 900;
   letter-spacing: 1px;
@@ -495,8 +533,9 @@ html, body {
   text-shadow: 1px 1px 0 #000;
   max-width: 120px;
 }
-#hud-item.empty #hud-item-name,
-#hud-item.empty #hud-item-img { display: none; }
+#hud-root.split .hud-view .hud-item-name { display: none; }
+.hud-view .hud-item.empty .hud-item-name,
+.hud-view .hud-item.empty .hud-item-img { display: none; }
 
 #powerup-announce {
   position: absolute;

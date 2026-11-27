@@ -11,24 +11,21 @@ const STEER = 16;            // desplazamiento lateral por seg a velocidad máxi
 const CENTRIFUGAL = 28;      // deriva muy leve hacia afuera (no "guía" el carro; el volante manda)
 
 class Race {
-  constructor(canvas, character, onFinish, gridOrder) {
+  // characters: un personaje (1 jugador) o un array de personajes (pantalla dividida)
+  constructor(canvas, characters, onFinish, gridOrder) {
     this.canvas = canvas;
-    this.character = character;
+    this.characterList = Array.isArray(characters) ? characters : [characters];
+    this.numPlayers = this.characterList.length;
+    this.character = this.characterList[0]; // compat: 1er jugador
     this.onFinish = onFinish || null;   // callback del Grand Prix (orden final)
     this.gridOrder = gridOrder || null; // orden de parrilla (ids delante→atrás)
     this.world = WORLD;                  // mundo activo (ya fijado por setWorld)
 
-    this.u = 0;               // parámetro a lo largo de la curva (0..1)
-    this.lateral = 0;         // offset lateral en unidades
-    this.speed = 0;
-    this.heading = 0;         // inclinación visual del kart al girar
-    this.lap = 1;
     this.totalLaps = 3;
     this.raceTime = 0;
-    this.finished = false;
+    this.finished = false;     // true cuando TODOS los humanos terminaron
     this.started = false;
     this.running = false;
-    this.shake = 0;
 
     // Máquina de la intro: toma frontal -> toma trasera -> semáforo -> carrera
     this.phase = "introFront";
@@ -37,16 +34,10 @@ class Race {
     this.INTRO_BACK = 1.6;
     this.LIGHT_STEP = 1.0;   // duración de cada luz del semáforo
 
-    // ---- Caja mágica / poderes ----
-    this.heldPower = null;      // poder que lleva el jugador (uno a la vez)
-    this.boost = 0;            // temporizador de champiñón turbo
-    this.star = 0;             // temporizador de superestrella (invencible)
-    this.playerSpin = 0;       // temporizador de trompo al recibir impacto
-    this.playerSpinAngle = 0;
-    this.finishTime = 0;       // tiempo transcurrido en la cámara de resultados
     this.projectiles = [];     // caparazones / bolas de fuego en vuelo
     this.bananas = [];         // plátanos sobre la pista
-    this._usePrev = false;     // detección de pulsación de la tecla de uso
+    this._contacts = new Set();// pares de corredores en contacto (anti-rebote)
+    this._finishSeq = 0;       // contador de orden de llegada (humanos y rivales)
 
     this.keys = {};
     this._onKeyDown = (e) => { this.keys[e.code] = true; };
@@ -58,6 +49,40 @@ class Race {
     this._buildRacers();
     this._buildItemBoxes();
     this._buildHUD();
+  }
+
+  // Progreso para clasificar: los que cruzaron la meta van por orden de llegada
+  // (el 1ro en cruzar, primero); los demás por distancia recorrida.
+  _rankOf(r) {
+    if (r.finished) return this.totalLaps + 1 - (r.finishOrder || 0) * 0.0001;
+    return r.progress ?? 0;
+  }
+
+  // ¿alguna de las teclas del mapa de un jugador está pulsada?
+  _pressed(codes) {
+    for (const c of codes) if (this.keys[c]) return true;
+    return false;
+  }
+
+  // Mapa de teclas por jugador. Con 1 jugador acepta flechas Y WASD.
+  _inputMapFor(index) {
+    if (this.numPlayers === 1) {
+      return {
+        accel: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"],
+        left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"],
+        use: ["Space", "ShiftLeft", "ShiftRight"],
+      };
+    }
+    if (index === 0) {
+      return {
+        accel: ["ArrowUp"], brake: ["ArrowDown"],
+        left: ["ArrowLeft"], right: ["ArrowRight"], use: ["Space"],
+      };
+    }
+    return {
+      accel: ["KeyW"], brake: ["KeyS"],
+      left: ["KeyA"], right: ["KeyD"], use: ["KeyF"],
+    };
   }
 
   // ---------------- Three.js base ----------------
@@ -74,11 +99,6 @@ class Race {
     this.scene = scene;
 
     this.maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
-
-    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 2000);
-    this.camera = camera;
-    this.camPos = new THREE.Vector3();
-    this.camLook = new THREE.Vector3();
 
     scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], 1.05));
     const sun = new THREE.DirectionalLight(0xffffff, 0.75);
@@ -962,12 +982,13 @@ class Race {
 
   // ---------------- Karts (carros de balineras colombianos) ----------------
   _buildRacers() {
+    const playerIds = this.characterList.map((c) => c.id);
     // Orden de parrilla (ids de delante hacia atrás). Si el GP no lo pasó,
-    // se arma uno por defecto con el jugador adelante.
+    // se arma uno por defecto con los jugadores adelante.
     let grid = this.gridOrder;
     if (!grid || !grid.length) {
-      grid = [this.character.id].concat(
-        CHARACTERS.filter((c) => c.id !== this.character.id).map((c) => c.id)
+      grid = playerIds.concat(
+        CHARACTERS.filter((c) => !playerIds.includes(c.id)).map((c) => c.id)
       );
     }
     // slot de salida por id: fila (de a 2) y lado
@@ -980,21 +1001,34 @@ class Race {
       };
     });
 
-    // Kart del jugador: arranca en el puesto de parrilla que le toque
-    this.playerKart = this._makeBalineraKart(this.character);
-    this.scene.add(this.playerKart.group);
-    const ps = slotOf[this.character.id] || { u: 0, lateral: 0 };
-    this.u = ps.u;
-    this.lateral = ps.lateral;
-    this.startGridU = ps.u;
+    // Jugadores (1 o 2): cada uno con su kart, cámara, mapa de teclas y HUD
+    this.players = this.characterList.map((c, i) => {
+      const kart = this._makeBalineraKart(c);
+      this.scene.add(kart.group);
+      const ps = slotOf[c.id] || { u: -i * 9 / TRACK_LENGTH, lateral: 0 };
+      const camera = new THREE.PerspectiveCamera(72, 1, 0.1, 2000);
+      return {
+        isPlayer: true, index: i, character: c, kart,
+        inputMap: this._inputMapFor(i),
+        u: ps.u, lateral: ps.lateral, speed: 0, heading: 0, lap: 1,
+        steerYaw: 0, wheelSteer: 0, air: null, _lastU: ps.u,
+        heldPower: null, boost: 0, star: 0, slow: 0, shrink: 0,
+        playerSpin: 0, playerSpinAngle: 0, _usePrev: false,
+        finished: false, finishTime: 0, place: 1, shake: 0,
+        camera, camPos: new THREE.Vector3(), camLook: new THREE.Vector3(),
+        xz: null, pos: null, progress: 0,
+      };
+    });
 
-    // Rivales: cada uno en su puesto de parrilla
-    const rivals = CHARACTERS.filter((c) => c.id !== this.character.id);
+    // Rivales: completan la parrilla hasta 8 corredores en total
+    const rivals = CHARACTERS.filter((c) => !playerIds.includes(c.id))
+      .slice(0, Math.max(0, 8 - this.players.length));
     this.rivals = rivals.map((c) => {
       const kart = this._makeBalineraKart(c);
       this.scene.add(kart.group);
       const s = slotOf[c.id] || { u: -8 / TRACK_LENGTH, lateral: 0 };
       return {
+        isPlayer: false,
         character: c,
         kart,
         u: s.u,
@@ -1008,7 +1042,9 @@ class Race {
       };
     });
 
-    this.allRacers = [{ isPlayer: true }].concat(this.rivals);
+    // Lista unificada de corredores (jugadores + rivales) con id estable
+    this.racers = this.players.concat(this.rivals);
+    this.racers.forEach((r, i) => { r.rid = i; });
   }
 
   // Construye un carro de balinera: tabla de madera, asiento, barandas
@@ -1398,34 +1434,25 @@ class Race {
       it.sprite.position.set(x, f.pos.y + 3.4 + Math.sin(it.bob) * 0.4, z);
       it.sprite.material.rotation = Math.sin(it.bob * 0.5) * 0.25;
 
-      // ¿el jugador la toca? (solo si no lleva poder)
-      if (this.heldPower == null && this.playerXZ) {
-        const dx = x - this.playerXZ.x, dz = z - this.playerXZ.z;
+      // ¿la toca algún corredor que no lleve poder? (jugadores y rivales)
+      for (const r of this.racers) {
+        if (r.heldPower || !r.xz) continue;
+        const dx = x - r.xz.x, dz = z - r.xz.z;
         if (dx * dx + dz * dz < 16) { // radio ~4
           it.active = false; it.respawn = 4.5; it.sprite.visible = false;
-          this._givePower();
-        }
-      }
-      // ¿la toca un rival que no lleva poder? (los rivales también cogen cajas)
-      if (it.active) {
-        for (const r of this.rivals) {
-          if (r.heldPower || !r.xz) continue;
-          const dx = x - r.xz.x, dz = z - r.xz.z;
-          if (dx * dx + dz * dz < 16) {
-            it.active = false; it.respawn = 4.5; it.sprite.visible = false;
-            this._giveRivalPower(r);
-            break;
-          }
+          if (r.isPlayer) this._givePower(r);
+          else this._giveRivalPower(r);
+          break;
         }
       }
     }
   }
 
   // Elige un poder al azar y lo pone en la mano del jugador
-  _givePower() {
+  _givePower(P) {
     const p = POWERS[(Math.random() * POWERS.length) | 0];
-    this.heldPower = p;
-    this._updateItemHUD();
+    P.heldPower = p;
+    this._updateItemHUD(P);
     this._announcePower(p);
     if (window.playItem) window.playItem();
   }
@@ -1483,41 +1510,39 @@ class Race {
     return target > prev || target <= cur;   // dio la vuelta
   }
 
-  _updateItemHUD() {
-    const box = document.getElementById("hud-item");
-    const img = document.getElementById("hud-item-img");
-    const nm = document.getElementById("hud-item-name");
-    if (!box) return;
-    if (this.heldPower) {
-      box.classList.remove("empty");
-      box.classList.add("ready");
-      img.src = `assets/ui/powers/${this.heldPower.id}.png?v=12`;
-      nm.textContent = this.heldPower.name;
+  _updateItemHUD(P) {
+    const h = P.hud && P.hud.item;
+    if (!h) return;
+    if (P.heldPower) {
+      h.box.classList.remove("empty");
+      h.box.classList.add("ready");
+      h.img.src = `assets/ui/powers/${P.heldPower.id}.png?v=12`;
+      h.name.textContent = P.heldPower.name;
     } else {
-      box.classList.add("empty");
-      box.classList.remove("ready");
-      img.removeAttribute("src");
-      nm.textContent = "";
+      h.box.classList.add("empty");
+      h.box.classList.remove("ready");
+      h.img.removeAttribute("src");
+      h.name.textContent = "";
     }
   }
 
-  // Usa el poder en mano (tecla Espacio / Shift)
-  _useItem() {
-    const p = this.heldPower;
+  // Usa el poder en mano
+  _useItem(P) {
+    const p = P.heldPower;
     if (!p) return;
-    this.heldPower = null;
-    this._updateItemHUD();
+    P.heldPower = null;
+    this._updateItemHUD(P);
 
     switch (p.id) {
-      case "turbo":    this.boost = Math.max(this.boost, 1.8); this.speed = Math.max(this.speed, MAX_SPEED * 1.15); if (window.playPowerUse) window.playPowerUse(); break;
-      case "estrella": this.star = 7.0; this.boost = Math.max(this.boost, 7.0); if (window.playStar) window.playStar(); break;
-      case "rayo":     this._castLightning("player"); break;
-      case "blooper":  this._castBlooper("player"); break;
-      case "platano":  this._dropBanana(); if (window.playPowerUse) window.playPowerUse(); break;
-      case "verde":    this._launchShell("verde"); break;
-      case "rojo":     this._launchShell("rojo"); break;
-      case "azul":     this._launchShell("azul"); break;
-      case "fuego":    this._launchShell("fuego"); this._launchShell("fuego", 4); this._launchShell("fuego", -4); break;
+      case "turbo":    P.boost = Math.max(P.boost, 1.8); P.speed = Math.max(P.speed, MAX_SPEED * 1.15); if (window.playPowerUse) window.playPowerUse(); break;
+      case "estrella": P.star = 7.0; P.boost = Math.max(P.boost, 7.0); if (window.playStar) window.playStar(); break;
+      case "rayo":     this._castLightning(P); break;
+      case "blooper":  this._castBlooper(P); break;
+      case "platano":  this._dropBanana(P); if (window.playPowerUse) window.playPowerUse(); break;
+      case "verde":    this._launchShell("verde", P); break;
+      case "rojo":     this._launchShell("rojo", P); break;
+      case "azul":     this._launchShell("azul", P); break;
+      case "fuego":    this._launchShell("fuego", P); this._launchShell("fuego", P, 4); this._launchShell("fuego", P, -4); break;
     }
   }
 
@@ -1527,38 +1552,48 @@ class Race {
     if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
     if (window.playThunder) window.playThunder();
     if (window.playRempalago) window.playRempalago();
-    for (const r of this.rivals) {
+    for (const r of this.racers) {
       if (r === caster) continue;
-      r.shrink = 6.0; r.slow = Math.max(r.slow || 0, 4.0);
+      if (r.isPlayer) { r.speed *= 0.5; r.boost = 0; r.slow = Math.max(r.slow || 0, 3.0); r.shrink = Math.max(r.shrink || 0, 6.0); }
+      else { r.shrink = 6.0; r.slow = Math.max(r.slow || 0, 4.0); }
     }
-    if (caster !== "player") { this.speed *= 0.5; this.boost = 0; } // al jugador también lo pega
     const el = document.getElementById("powerup-announce");
     if (el) { el.textContent = "⚡ ¡REMPÁLAGO!"; el.style.color = "#f1c40f"; el.classList.remove("show"); void el.offsetWidth; el.classList.add("show"); }
   }
 
   // BLOOPER: tinta a quien va delante del lanzador
   _castBlooper(caster) {
-    const cp = caster === "player" ? (this.lap - 1) + this.u : (caster.progress ?? caster.laps + caster.u);
-    for (const r of this.rivals) {
+    const cp = caster.progress ?? 0;
+    for (const r of this.racers) {
       if (r === caster) continue;
-      const rp = r.progress ?? (r.laps + r.u);
-      if (rp > cp) r.slow = Math.max(r.slow || 0, 3.0);
+      const rp = r.progress ?? 0;
+      if (rp <= cp) continue;             // sólo a los que van delante
+      if (r.isPlayer) {
+        r.slow = Math.max(r.slow || 0, 3.0);
+        r.speed *= 0.8;
+        this._inkPlayer(r, 1600);          // tinta en la pantalla de ese jugador
+      } else {
+        r.slow = Math.max(r.slow || 0, 3.0);
+      }
     }
-    const ink = document.getElementById("ink-overlay");
-    const pp = (this.lap - 1) + this.u;
-    if (caster !== "player" && pp > cp) {
-      // el jugador va delante del rival lanzador -> tinta en SU pantalla
-      if (ink) { ink.classList.add("show"); setTimeout(() => ink.classList.remove("show"), 1600); }
-      this.speed *= 0.8;
-    } else if (caster === "player") {
-      if (ink) { ink.classList.add("show"); setTimeout(() => ink.classList.remove("show"), 700); }
+    if (caster.isPlayer) {
+      this._inkPlayer(caster, 700);
       if (window.playPowerUse) window.playPowerUse();
     }
   }
 
+  // Muestra el chorro de tinta en la pantalla del jugador dado
+  _inkPlayer(P, ms) {
+    const ink = (P.hud && P.hud.ink) || document.getElementById("ink-overlay");
+    if (!ink) return;
+    ink.classList.add("show");
+    clearTimeout(P._inkTimer);
+    P._inkTimer = setTimeout(() => ink.classList.remove("show"), ms);
+  }
+
   // PLÁTANO: suelta una trampa detrás del jugador
-  _dropBanana() {
-    this._dropBananaAt(this.u - 6 / TRACK_LENGTH, this.lateral, "player");
+  _dropBanana(P) {
+    this._dropBananaAt(P.u - 6 / TRACK_LENGTH, P.lateral, P);
   }
 
   _dropBananaAt(u, lateral, owner) {
@@ -1569,15 +1604,15 @@ class Race {
     this.bananas.push({ mesh, u, lateral, owner, life: 18, arm: 0.5 });
   }
 
-  // Lanza caparazón / bola de fuego del jugador
-  _launchShell(kind, latOffset = 0) {
+  // Lanza caparazón / bola de fuego de un jugador (owner = objeto jugador)
+  _launchShell(kind, owner, latOffset = 0) {
     let target = null;
-    if (kind === "rojo") target = this._pickTargetAhead((this.lap - 1) + this.u, "player");
-    if (kind === "azul") target = this._pickLeader("player");
-    this._launchShellFrom(kind, "player", target, latOffset);
+    if (kind === "rojo") target = this._pickTargetAhead(owner.progress ?? 0, owner);
+    if (kind === "azul") target = this._pickLeader(owner);
+    this._launchShellFrom(kind, owner, target, latOffset);
   }
 
-  // Lanza un proyectil desde cualquier corredor (owner = "player" o un rival)
+  // Lanza un proyectil desde cualquier corredor (owner = objeto jugador o rival)
   _launchShellFrom(kind, owner, target, latOffset = 0) {
     const isFire = kind === "fuego";
     // "Triple arepa de huevo": se lanzan tres arepas (cada proyectil usa la arepa individual).
@@ -1587,12 +1622,10 @@ class Race {
     mesh.scale.set(2.4, 2.4, 1);
     this.scene.add(mesh);
 
-    const originU = owner === "player" ? this.u : owner.u;
-    const originLat = owner === "player" ? this.lateral : owner.lateral;
     this.projectiles.push({
       kind, owner, mesh, target,
-      u: originU + 2 / TRACK_LENGTH,
-      lateral: originLat + latOffset,
+      u: owner.u + 2 / TRACK_LENGTH,
+      lateral: owner.lateral + latOffset,
       speed: MAX_SPEED * (kind === "azul" ? 1.9 : 1.6),
       life: isFire ? 3.0 : 6.0,
     });
@@ -1600,17 +1633,12 @@ class Race {
     else { if (window.playShoot) window.playShoot(); }
   }
 
-  // El corredor (rival o jugador) delante más cercano al progreso dado
+  // El corredor delante más cercano al progreso dado
   _pickTargetAhead(prog, owner) {
     let best = null, bestGap = Infinity;
-    if (owner !== "player" && this.playerXZ) {
-      const gap = ((this.lap - 1) + this.u) - prog;
-      if (gap > 0 && gap < bestGap) { bestGap = gap; best = "player"; }
-    }
-    for (const r of this.rivals) {
-      if (r === owner) continue;
-      const rp = r.progress ?? (r.laps + r.u);
-      const gap = rp - prog;
+    for (const r of this.racers) {
+      if (r === owner || !r.xz) continue;
+      const gap = (r.progress ?? 0) - prog;
       if (gap > 0 && gap < bestGap) { bestGap = gap; best = r; }
     }
     return best;
@@ -1618,13 +1646,9 @@ class Race {
 
   _pickLeader(owner) {
     let best = null, bestProg = -Infinity;
-    if (owner !== "player") {
-      const pp = (this.lap - 1) + this.u;
-      if (pp > bestProg) { bestProg = pp; best = "player"; }
-    }
-    for (const r of this.rivals) {
-      if (r === owner) continue;
-      const rp = r.progress ?? (r.laps + r.u);
+    for (const r of this.racers) {
+      if (r === owner || !r.xz) continue;
+      const rp = r.progress ?? 0;
       if (rp > bestProg) { bestProg = rp; best = r; }
     }
     return best;
@@ -1636,12 +1660,20 @@ class Race {
     r.bumpTimer = Math.max(r.bumpTimer || 0, 0.3);
   }
 
+  // Un corredor recibe un impacto (gira y frena). Jugador invencible con estrella.
+  _hitRacer(r, spinDur) {
+    if (r.isPlayer) return this._hitPlayer(r, spinDur);
+    this._spinOut(r, spinDur);
+    if (window.playBump) window.playBump();
+    return true;
+  }
+
   // El jugador recibe un impacto (gira y frena); invencible con estrella
-  _hitPlayer(spinDur) {
-    if (this.star > 0) return false;
-    this.speed *= 0.3;
-    this.shake = Math.max(this.shake, 0.35);
-    this.playerSpin = Math.max(this.playerSpin || 0, spinDur);
+  _hitPlayer(P, spinDur) {
+    if (P.star > 0) return false;
+    P.speed *= 0.3;
+    P.shake = Math.max(P.shake, 0.35);
+    P.playerSpin = Math.max(P.playerSpin || 0, spinDur);
     if (window.playBump) window.playBump();
     return true;
   }
@@ -1651,9 +1683,9 @@ class Race {
       const p = this.projectiles[i];
       p.life -= dt;
 
-      // homing: ajusta lateral hacia el objetivo (rival o jugador)
+      // homing: ajusta lateral hacia el objetivo (cualquier corredor)
       if ((p.kind === "rojo" || p.kind === "azul") && p.target) {
-        const tl = p.target === "player" ? this.lateral : p.target.lateral;
+        const tl = p.target.lateral;
         if (tl != null) p.lateral += (tl - p.lateral) * Math.min(1, dt * 3);
       }
       p.u += (p.speed * dt) / TRACK_LENGTH;
@@ -1670,17 +1702,11 @@ class Race {
 
       // colisión: todos menos el dueño
       let hit = false;
-      if (p.owner !== "player" && this.playerXZ) {
-        const dx = this.playerXZ.x - x, dz = this.playerXZ.z - z;
-        if (dx * dx + dz * dz < 9 && this._hitPlayer(p.kind === "azul" ? 1.4 : 1.0)) hit = true;
-      }
-      if (!hit) {
-        for (const r of this.rivals) {
-          if (r === p.owner || !r.xz) continue;
-          const dx = r.xz.x - x, dz = r.xz.z - z;
-          if (dx * dx + dz * dz < 9) {
-            this._spinOut(r, p.kind === "azul" ? 2.0 : 1.3);
-            if (window.playBump) window.playBump();
+      for (const r of this.racers) {
+        if (r === p.owner || !r.xz) continue;
+        const dx = r.xz.x - x, dz = r.xz.z - z;
+        if (dx * dx + dz * dz < 9) {
+          if (this._hitRacer(r, p.kind === "azul" ? (r.isPlayer ? 1.4 : 2.0) : (r.isPlayer ? 1.0 : 1.3))) {
             hit = true;
             break;
           }
@@ -1707,20 +1733,11 @@ class Race {
 
       let hit = false;
       if (b.arm <= 0) { // armado: ya puede golpear (evita reventar al instante)
-        if (b.owner !== "player" && this.playerXZ) {
-          const dx = this.playerXZ.x - x, dz = this.playerXZ.z - z;
-          if (dx * dx + dz * dz < 6.25 && this._hitPlayer(1.0)) hit = true;
-        }
-        if (!hit) {
-          for (const r of this.rivals) {
-            if (r === b.owner || !r.xz) continue;
-            const dx = r.xz.x - x, dz = r.xz.z - z;
-            if (dx * dx + dz * dz < 6.25) {
-              this._spinOut(r, 1.2);
-              if (window.playBump) window.playBump();
-              hit = true;
-              break;
-            }
+        for (const r of this.racers) {
+          if (r === b.owner || !r.xz) continue;
+          const dx = r.xz.x - x, dz = r.xz.z - z;
+          if (dx * dx + dz * dz < 6.25) {
+            if (this._hitRacer(r, 1.0)) { hit = true; break; }
           }
         }
       }
@@ -1731,29 +1748,13 @@ class Race {
     }
   }
 
-  // ---------------- HUD ----------------
+  // ---------------- HUD (uno por jugador) ----------------
   _buildHUD() {
-    this.hud = {
-      lap: document.getElementById("hud-lap"),
-      time: document.getElementById("hud-time"),
-      place: document.getElementById("hud-place"),
-      placeSuffix: document.getElementById("hud-place-suffix"),
-      positions: document.getElementById("hud-positions"),
-      message: document.getElementById("race-message"),
-      minimap: document.getElementById("hud-minimap"),
-    };
-    // columna de posiciones
-    this.hud.positions.innerHTML = "";
-    this.posSlots = [];
-    const total = CHARACTERS.length;
-    for (let i = 0; i < total; i++) {
-      const slot = document.createElement("div");
-      slot.className = "pos-slot";
-      slot.innerHTML = `<div class="pos-frame"><img class="pos-face" /><span class="pos-num">${i + 1}</span></div>`;
-      this.hud.positions.appendChild(slot);
-      this.posSlots.push(slot);
-    }
-    // minimapa
+    const root = document.getElementById("hud-root");
+    root.innerHTML = "";
+    root.classList.toggle("split", this.players.length > 1);
+
+    // límites del minimapa (comunes a todas las vistas)
     this.miniPts = minimapPoints();
     let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
     for (const p of this.miniPts) {
@@ -1761,6 +1762,53 @@ class Race {
       minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
     }
     this.miniBounds = { minX, maxX, minZ, maxZ };
+
+    const total = CHARACTERS.length; // 8 marcos de posición
+    for (const P of this.players) {
+      const view = document.createElement("div");
+      view.className = "hud-view p" + (P.index + 1);
+      view.innerHTML =
+        '<div class="hud-positions"></div>' +
+        `<div class="hud-lap">LAP 1/${this.totalLaps}</div>` +
+        '<div class="hud-time">0\'00"00</div>' +
+        '<div class="hud-place">1<span>st</span></div>' +
+        '<canvas class="hud-minimap" width="180" height="180"></canvas>' +
+        '<div class="race-message"></div>' +
+        '<div class="hud-item empty"><img class="hud-item-img" alt="" /><span class="hud-item-name"></span></div>' +
+        (this.players.length > 1 ? `<div class="hud-ptag">P${P.index + 1}</div>` : "");
+      root.appendChild(view);
+
+      const positions = view.querySelector(".hud-positions");
+      const posSlots = [];
+      for (let i = 0; i < total; i++) {
+        const slot = document.createElement("div");
+        slot.className = "pos-slot";
+        slot.innerHTML = `<div class="pos-frame"><img class="pos-face" /><span class="pos-num">${i + 1}</span></div>`;
+        positions.appendChild(slot);
+        posSlots.push(slot);
+      }
+      P.hud = {
+        root: view,
+        lap: view.querySelector(".hud-lap"),
+        time: view.querySelector(".hud-time"),
+        place: view.querySelector(".hud-place"),
+        positions, posSlots,
+        minimap: view.querySelector(".hud-minimap"),
+        message: view.querySelector(".race-message"),
+        item: {
+          box: view.querySelector(".hud-item"),
+          img: view.querySelector(".hud-item-img"),
+          name: view.querySelector(".hud-item-name"),
+        },
+      };
+      this._updateItemHUD(P);
+    }
+  }
+
+  // Pone el mensaje central ("¡YA!", "¡META!") en la vista de P (o en todas)
+  _setMessage(text, P) {
+    const list = P ? [P] : this.players;
+    for (const q of list) if (q.hud && q.hud.message) q.hud.message.textContent = text;
   }
 
   // ---------------- Ciclo ----------------
@@ -1772,9 +1820,8 @@ class Race {
     this.resize();
     this.running = true;
     this.lastTs = performance.now();
-    this.hud.message.textContent = "";
-    this.heldPower = null;
-    this._updateItemHUD();
+    this._setMessage("");
+    for (const P of this.players) { P.heldPower = null; this._updateItemHUD(P); }
     // limpia overlays de una carrera anterior
     document.getElementById("race-results")?.classList.remove("show");
     document.getElementById("ink-overlay")?.classList.remove("show");
@@ -1782,12 +1829,12 @@ class Race {
     this.phase = "introFront";
     this.phaseTime = 0;
     this._placeRacers();
-    // inicializa la cámara en la toma frontal para evitar un salto en el 1er frame
-    const f = this.playerPos;
-    const kx = this.playerKart.group.position.x, kz = this.playerKart.group.position.z;
-    const ky = this.playerKart.group.position.y;
-    this.camPos.set(kx - f.tangent.x * 11, ky + 6, kz - f.tangent.z * 11);
-    this.camLook.set(kx + f.tangent.x * 14, ky + 2.2, kz + f.tangent.z * 14);
+    // inicializa la cámara de cada jugador para evitar un salto en el 1er frame
+    for (const P of this.players) {
+      const f = P.pos; const g = P.kart.group.position;
+      P.camPos.set(g.x - f.tangent.x * 11, g.y + 6, g.z - f.tangent.z * 11);
+      P.camLook.set(g.x + f.tangent.x * 14, g.y + 2.2, g.z + f.tangent.z * 14);
+    }
     requestAnimationFrame(this._loop);
   }
 
@@ -1805,8 +1852,15 @@ class Race {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     this.renderer.setSize(w, h);
-    this.camera.aspect = w / h;
-    this.camera.updateProjectionMatrix();
+  }
+
+  // Rectángulo (en píxeles) de la vista de un jugador. Pantalla dividida
+  // vertical: jugador 1 a la izquierda, jugador 2 a la derecha.
+  _viewportFor(index, w, h) {
+    if (this.players.length === 1) return { x: 0, y: 0, w, h };
+    const half = Math.floor(w / 2);
+    if (index === 0) return { x: 0, y: 0, w: half, h };
+    return { x: half, y: 0, w: w - half, h };
   }
 
   _loop(ts) {
@@ -1814,7 +1868,18 @@ class Race {
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
     this.lastTs = ts;
     this.update(dt);
-    this.renderer.render(this.scene, this.camera);
+
+    const renderer = this.renderer;
+    renderer.setScissorTest(this.players.length > 1);
+    for (const P of this.players) {
+      const vp = this._viewportFor(P.index, window.innerWidth, window.innerHeight);
+      renderer.setViewport(vp.x, vp.y, vp.w, vp.h);
+      renderer.setScissor(vp.x, vp.y, vp.w, vp.h);
+      P.camera.aspect = vp.w / vp.h;
+      P.camera.updateProjectionMatrix();
+      renderer.render(this.scene, P.camera);
+    }
+    renderer.setScissorTest(false);
     requestAnimationFrame(this._loop);
   }
 
@@ -1828,195 +1893,173 @@ class Race {
       return;
     }
 
-    if (!this.finished) {
-      this.raceTime += dt;
-      this._updatePlayer(dt);
+    if (!this.finished) this.raceTime += dt;
 
-      // usar el poder en mano (Espacio o Shift), detectando el flanco de pulsación
-      const useKey = this.keys["Space"] || this.keys["ShiftLeft"] || this.keys["ShiftRight"];
-      if (useKey && !this._usePrev) this._useItem();
-      this._usePrev = useKey;
-    } else {
-      this._coastPlayer(dt);   // tras la meta el jugador sigue rodando (no se frena)
+    for (const P of this.players) {
+      if (!P.finished) {
+        this._updatePlayer(P, dt);
+        // usar el poder en mano, detectando el flanco de pulsación
+        const useKey = this._pressed(P.inputMap.use);
+        if (useKey && !P._usePrev) this._useItem(P);
+        P._usePrev = useKey;
+      } else {
+        this._coastPlayer(P, dt);   // tras la meta el jugador sigue rodando
+      }
+      // temporizadores de estado del jugador
+      if (P.boost > 0) P.boost -= dt;
+      if (P.star > 0) P.star -= dt;
+      if (P.slow > 0) P.slow -= dt;
+      if (P.shrink > 0) P.shrink -= dt;
+      if (P.playerSpin > 0) { P.playerSpin -= dt; P.playerSpinAngle = (P.playerSpinAngle || 0) + dt * 16; }
+      else P.playerSpinAngle = 0;
+      if (P.shake > 0) P.shake = Math.max(0, P.shake - dt * 3);
     }
 
-    // temporizadores de estado del jugador
-    if (this.boost > 0) this.boost -= dt;
-    if (this.star > 0) this.star -= dt;
-    if (this.playerSpin > 0) { this.playerSpin -= dt; this.playerSpinAngle = (this.playerSpinAngle || 0) + dt * 16; }
-    else this.playerSpinAngle = 0;
-
-    // sonido del motor según la velocidad del jugador
-    if (window.setEngineLevel) window.setEngineLevel(this.speed / MAX_SPEED);
+    // sonido del motor según la velocidad del jugador 1
+    if (window.setEngineLevel) window.setEngineLevel(this.players[0].speed / MAX_SPEED);
 
     this._updateRivals(dt);
-    if (this.phase === "racing" && !this.finished) this._updateAggression(dt);
+    if (!this.finished) this._updateAggression(dt);
     this._placeRacers();
     this._updateItems(dt);
     this._updateProjectiles(dt);
     this._updateBananas(dt);
     this._handleCollisions();
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 3);
 
-    if (this.phase === "finished") {
-      this.finishTime += dt;
-      this._updateFinishCamera();   // cámara cinematográfica girando
-    } else {
-      this._updateCamera(0.14);
+    for (const P of this.players) {
+      if (P.finished) { P.finishTime += dt; this._updateFinishCamera(P); }
+      else this._updateCamera(P, 0.14);
     }
     this._updateHUD();
   }
 
   // Tras cruzar la meta: el kart sigue en marcha (crucero) y se centra
-  _coastPlayer(dt) {
-    this.speed += (MAX_SPEED * 0.72 - this.speed) * Math.min(1, dt * 0.8);
-    this.lateral += (0 - this.lateral) * Math.min(1, dt * 1.5);
-    this.heading += (0 - this.heading) * Math.min(1, dt * 6);
-    this.u += (this.speed * dt) / TRACK_LENGTH;
-    if (this.u >= 1) this.u -= 1;
+  _coastPlayer(P, dt) {
+    P.speed += (MAX_SPEED * 0.72 - P.speed) * Math.min(1, dt * 0.8);
+    P.lateral += (0 - P.lateral) * Math.min(1, dt * 1.5);
+    P.heading += (0 - P.heading) * Math.min(1, dt * 6);
+    P.u += (P.speed * dt) / TRACK_LENGTH;
+    if (P.u >= 1) P.u -= 1;
   }
 
   // Cámara de resultados: orbita alrededor del kart mostrando todos los ángulos
-  _updateFinishCamera() {
-    const px = this.playerKart.group.position.x;
-    const py = this.playerKart.group.position.y;
-    const pz = this.playerKart.group.position.z;
-    const t = this.finishTime;
+  _updateFinishCamera(P) {
+    const px = P.kart.group.position.x;
+    const py = P.kart.group.position.y;
+    const pz = P.kart.group.position.z;
+    const t = P.finishTime;
     const ang = t * 1.0;                 // giro continuo (frente, lados, atrás)
     const dist = 12;
     const h = 4.5 + Math.sin(t * 0.7) * 2.5;
-    this.camera.position.set(px + Math.cos(ang) * dist, py + h, pz + Math.sin(ang) * dist);
-    this.camera.lookAt(px, py + 2.2, pz);
+    P.camera.position.set(px + Math.cos(ang) * dist, py + h, pz + Math.sin(ang) * dist);
+    P.camera.lookAt(px, py + 2.2, pz);
   }
 
   // Panel de resultados finales
   _showResults() {
     const panel = document.getElementById("race-results");
     if (!panel) return;
-    const ranking = this.rivals.map((r) => ({ r, progress: r.progress ?? (r.laps + r.u) }));
-    ranking.push({ player: true, progress: this.totalLaps });   // el jugador acaba de completar las vueltas
-    ranking.sort((a, b) => b.progress - a.progress);
+    // Orden final combinando jugadores y rivales por progreso.
+    // Los jugadores que terminaron cuentan como vueltas completas; se ordenan
+    // entre sí por el orden en que cruzaron (finishOrder).
+    const ranking = this.racers
+      .map((r) => ({ r, progress: this._rankOf(r) }))
+      .sort((a, b) => b.progress - a.progress);
 
-    let place = 1;
     const listEl = document.getElementById("results-list");
     listEl.innerHTML = "";
     ranking.forEach((e, i) => {
+      const me = e.r.isPlayer;
       const row = document.createElement("div");
-      row.className = "results-row" + (e.player ? " me" : "");
-      const face = e.player ? this.character.photo : e.r.character.photo;
-      const name = e.player ? this.character.name : e.r.character.name;
-      row.innerHTML = `<span class="rr-pos">${i + 1}º</span><img src="${face}" /><span>${name}</span>`;
+      row.className = "results-row" + (me ? " me" : "");
+      const face = e.r.character.photo;
+      const name = e.r.character.name;
+      const tag = me && this.players.length > 1 ? ` <b>P${e.r.index + 1}</b>` : "";
+      row.innerHTML = `<span class="rr-pos">${i + 1}º</span><img src="${face}" /><span>${name}${tag}</span>`;
       listEl.appendChild(row);
-      if (e.player) place = i + 1;
+      if (me) e.r.place = i + 1;
     });
     const placeEl = document.getElementById("results-place");
-    placeEl.textContent = `${place}º LUGAR`;
+    placeEl.textContent = this.players.length > 1
+      ? this.players.map((P) => `P${P.index + 1}: ${P.place}º`).join("   ")
+      : `${this.players[0].place}º LUGAR`;
     panel.classList.add("show");
 
     // Orden final (para el acumulado del Grand Prix)
-    this.finalOrder = ranking.map((e) => (
-      e.player
-        ? { id: this.character.id, name: this.character.name, photo: this.character.photo, isPlayer: true }
-        : { id: e.r.character.id, name: e.r.character.name, photo: e.r.character.photo, isPlayer: false }
-    ));
-    this.playerPlace = place;
-    if (this.onFinish) this.onFinish(this.finalOrder, place);
+    this.finalOrder = ranking.map((e) => ({
+      id: e.r.character.id, name: e.r.character.name,
+      photo: e.r.character.photo, isPlayer: !!e.r.isPlayer,
+    }));
+    if (this.onFinish) this.onFinish(this.finalOrder, this.players[0].place);
   }
 
-  // Colisiones arcade: "pum" al golpear (un solo impulso), se separan y frenan
+  // Colisiones arcade: "pum" al golpear (un solo impulso), se separan y frenan.
+  // Unificado: todos contra todos (jugador↔jugador, jugador↔rival, rival↔rival).
   _handleCollisions() {
     const R = 3.2;            // radio de choque entre carros
-    const p = this.playerXZ;
-
-    // jugador vs rivales
-    for (const r of this.rivals) {
-      const dx = r.xz.x - p.x, dz = r.xz.z - p.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.001 && d < R) {
-        const overlap = R - d;
-        const dir = Math.sign(this.lateral - r.lateral) || (Math.random() < 0.5 ? -1 : 1);
-        if (this.star > 0) {
-          // SUPERESTRELLA: el jugador no frena, el rival sale girando
-          r.lateral -= dir * overlap;
-          if (!r.hitPlayer) {
-            this._spinOut(r, 1.4); this.shake = 0.1;
-            if (window.playBump) window.playBump();
-            if (window.playCrash) window.playCrash(0);   // choque encima: fuerte
-          }
-        } else {
-          this.lateral += dir * overlap * 0.5;   // separación (cada frame)
-          r.lateral -= dir * overlap * 0.5;
-          if (!r.hitPlayer) {                      // solo en el instante del golpe
-            this.speed *= 0.5;                     // frena de verdad: toca re-arrancar
-            r.speed *= 0.55;
-            r.bumpTimer = 0.5;
-            this.shake = 0.12;                     // vibración sutil, un toque
-            if (window.playBump) window.playBump();
-            if (window.playCrash) window.playCrash(0);   // choque encima: fuerte
-          }
-        }
-        r.hitPlayer = true;
-      } else {
-        r.hitPlayer = false;
-      }
-    }
-
-    // rivales entre sí: se separan y también se frenan (y tienen que arrancar)
-    for (let i = 0; i < this.rivals.length; i++) {
-      for (let j = i + 1; j < this.rivals.length; j++) {
-        const a = this.rivals[i], b = this.rivals[j];
+    const rs = this.racers;
+    for (let i = 0; i < rs.length; i++) {
+      for (let j = i + 1; j < rs.length; j++) {
+        const a = rs[i], b = rs[j];
         if (!a.xz || !b.xz) continue;
         const dx = b.xz.x - a.xz.x, dz = b.xz.z - a.xz.z;
         const d = Math.hypot(dx, dz);
-        const key = "hit" + j;
+        const key = i + "-" + j;
         if (d > 0.001 && d < R) {
           const overlap = R - d;
           const dir = Math.sign(a.lateral - b.lateral) || (i % 2 ? 1 : -1);
           a.lateral += dir * overlap * 0.5;
           b.lateral -= dir * overlap * 0.5;
-          if (!a[key]) {                          // instante del golpe entre rivales
-            a.speed *= 0.6; b.speed *= 0.6;
-            a.bumpTimer = 0.4; b.bumpTimer = 0.4;
-            // (sin sonido de choque: solo suena cuando el jugador golpea)
+          if (!this._contacts.has(key)) {          // instante del golpe
+            this._contacts.add(key);
+            this._onBump(a, b);
           }
-          a[key] = true;
         } else {
-          a[key] = false;
+          this._contacts.delete(key);
         }
       }
     }
   }
 
+  // Resuelve un choque recién iniciado entre dos corredores
+  _onBump(a, b) {
+    const aStar = a.isPlayer && a.star > 0;
+    const bStar = b.isPlayer && b.star > 0;
+    const involvesPlayer = a.isPlayer || b.isPlayer;
+    if (aStar && !bStar) { this._bumpVictim(b); this._bumpShake(a); }
+    else if (bStar && !aStar) { this._bumpVictim(a); this._bumpShake(b); }
+    else {
+      // choque normal: ambos frenan
+      this._bumpSlow(a); this._bumpSlow(b);
+      this._bumpShake(a); this._bumpShake(b);
+    }
+    if (involvesPlayer) {
+      if (window.playBump) window.playBump();
+      if (window.playCrash) window.playCrash(0);
+    }
+  }
+
+  _bumpSlow(r) {
+    if (r.isPlayer) r.speed *= 0.5;
+    else { r.speed *= 0.6; r.bumpTimer = 0.4; }
+  }
+  _bumpVictim(r) {               // golpeado por una estrella: sale girando
+    if (r.isPlayer) this._hitPlayer(r, 1.2);
+    else this._spinOut(r, 1.4);
+  }
+  _bumpShake(r) { if (r.isPlayer) r.shake = Math.max(r.shake || 0, 0.12); }
+
   _updateIntro(dt) {
     this._placeRacers();            // karts quietos en la parrilla
-    const f = this.playerPos;
-    const kx = this.playerKart.group.position.x;
-    const ky = this.playerKart.group.position.y;
-    const kz = this.playerKart.group.position.z;
 
     if (this.phase === "introFront") {
-      // TOMA DE FRENTE: cámara delante del kart, mirándolo, con paneo lento
-      const t = this.phaseTime / this.INTRO_FRONT;
-      const ang = -0.9 + t * 1.8;   // orbita suave por el frente
-      const dist = 12;
-      this.camera.position.set(
-        kx + f.tangent.x * dist + f.normal.x * Math.sin(ang) * 6,
-        ky + 3.4,
-        kz + f.tangent.z * dist + f.normal.z * Math.sin(ang) * 6
-      );
-      this.camera.lookAt(kx, ky + 2.3, kz);
+      for (const P of this.players) this._introFrontCam(P);
       this.startLights.visible = false;
-      this.hud.message.textContent = "";
+      this._setMessage("");
       if (this.phaseTime >= this.INTRO_FRONT) { this.phase = "introBack"; this.phaseTime = 0; }
 
     } else if (this.phase === "introBack") {
-      // TOMA DE ATRÁS: cámara baja detrás que sube a la posición de juego
-      const t = Math.min(1, this.phaseTime / this.INTRO_BACK);
-      const back = 7 + t * 4, height = 2 + t * 4;
-      this.camera.position.set(kx - f.tangent.x * back, ky + height, kz - f.tangent.z * back);
-      this.camera.lookAt(kx + f.tangent.x * 6, ky + 2.2, kz + f.tangent.z * 6);
-      this.camPos.copy(this.camera.position);
-      this.camLook.set(kx + f.tangent.x * 14, ky + 2.2, kz + f.tangent.z * 14);
+      for (const P of this.players) this._introBackCam(P);
       if (this.phaseTime >= this.INTRO_BACK) {
         this.phase = "lights"; this.phaseTime = 0; this.lightLevel = 0;
         this.startLights.visible = true;
@@ -2024,7 +2067,7 @@ class Race {
 
     } else if (this.phase === "lights") {
       // SEMÁFORO flotante: rojo -> amarillo -> verde
-      this._updateCamera(0.14);     // ya en posición de juego
+      for (const P of this.players) this._updateCamera(P, 0.14);  // ya en posición de juego
       this._billboardLights();
       const step = Math.floor(this.phaseTime / this.LIGHT_STEP);
       if (step === 0) this._setStartLights(1);        // rojo
@@ -2035,109 +2078,141 @@ class Race {
         this.started = true;
         if (window.playRaceStart) window.playRaceStart();  // audio de arranque
         if (window.startEngine) window.startEngine();       // motor de los carros
-        this.hud.message.textContent = "¡YA!";
-        setTimeout(() => { if (!this.finished) this.hud.message.textContent = ""; }, 700);
+        this._setMessage("¡YA!");
+        setTimeout(() => { if (!this.finished) this._setMessage(""); }, 700);
         setTimeout(() => { if (this.startLights) this.startLights.visible = false; }, 500);
       }
     }
   }
 
+  // TOMA DE FRENTE: cámara delante del kart, mirándolo, con paneo lento
+  _introFrontCam(P) {
+    const f = P.pos; const g = P.kart.group.position;
+    const t = this.phaseTime / this.INTRO_FRONT;
+    const ang = -0.9 + t * 1.8;   // orbita suave por el frente
+    const dist = 12;
+    P.camera.position.set(
+      g.x + f.tangent.x * dist + f.normal.x * Math.sin(ang) * 6,
+      g.y + 3.4,
+      g.z + f.tangent.z * dist + f.normal.z * Math.sin(ang) * 6
+    );
+    P.camera.lookAt(g.x, g.y + 2.3, g.z);
+  }
+
+  // TOMA DE ATRÁS: cámara baja detrás que sube a la posición de juego
+  _introBackCam(P) {
+    const f = P.pos; const g = P.kart.group.position;
+    const t = Math.min(1, this.phaseTime / this.INTRO_BACK);
+    const back = 7 + t * 4, height = 2 + t * 4;
+    P.camera.position.set(g.x - f.tangent.x * back, g.y + height, g.z - f.tangent.z * back);
+    P.camera.lookAt(g.x + f.tangent.x * 6, g.y + 2.2, g.z + f.tangent.z * 6);
+    P.camPos.copy(P.camera.position);
+    P.camLook.set(g.x + f.tangent.x * 14, g.y + 2.2, g.z + f.tangent.z * 14);
+  }
+
   _billboardLights() {
     if (!this.startLights) return;
+    const cam = this.players[0].camera;
     this.startLights.rotation.y = Math.atan2(
-      this.camera.position.x - this.startLights.position.x,
-      this.camera.position.z - this.startLights.position.z
+      cam.position.x - this.startLights.position.x,
+      cam.position.z - this.startLights.position.z
     );
   }
 
-  _updatePlayer(dt) {
-    const accel = this.keys["ArrowUp"] || this.keys["KeyW"];
-    const brake = this.keys["ArrowDown"] || this.keys["KeyS"];
-    const left = this.keys["ArrowLeft"] || this.keys["KeyA"];
-    const right = this.keys["ArrowRight"] || this.keys["KeyD"];
-
-    const boosting = this.boost > 0 || this.star > 0;
+  _updatePlayer(P, dt) {
+    const accel = this._pressed(P.inputMap.accel);
+    const brake = this._pressed(P.inputMap.brake);
+    const left = this._pressed(P.inputMap.left);
+    const right = this._pressed(P.inputMap.right);
+    const boosting = P.boost > 0 || P.star > 0;
     let maxSpeed = MAX_SPEED;
     if (boosting) maxSpeed = MAX_SPEED * 1.5;
+    if (P.slow > 0) maxSpeed *= 0.5;   // rempálago / bandeja paisa de otro jugador
 
-    if (boosting) this.speed += ACCEL * 1.6 * dt;
-    else if (accel) this.speed += ACCEL * dt;
-    else if (brake) this.speed -= BRAKE * dt;
-    else this.speed -= ACCEL * 0.45 * dt;
-    this.speed = Math.max(0, Math.min(maxSpeed, this.speed));
+    if (boosting) P.speed += ACCEL * 1.6 * dt;
+    else if (accel) P.speed += ACCEL * dt;
+    else if (brake) P.speed -= BRAKE * dt;
+    else P.speed -= ACCEL * 0.45 * dt;
+    P.speed = Math.max(0, Math.min(maxSpeed, P.speed));
 
-    const speedPct = this.speed / MAX_SPEED;
+    const speedPct = P.speed / MAX_SPEED;
     let steerInput = 0;
     if (left) steerInput -= 1;
     if (right) steerInput += 1;
-    this.lateral += steerInput * STEER * speedPct * dt;
+    P.lateral += steerInput * STEER * speedPct * dt;
 
     // fuerza centrífuga hacia afuera en las curvas (suave y escalada por dt,
     // para que el volante siempre domine y no te empuje a un lado solo)
-    const f0 = trackFrame(this.u);
-    const f1 = trackFrame(this.u + 0.004);
+    const f0 = trackFrame(P.u);
+    const f1 = trackFrame(P.u + 0.004);
     const curveAmt = f1.tangent.clone().sub(f0.tangent).dot(f0.normal);
-    this.lateral += curveAmt * CENTRIFUGAL * speedPct * dt;
+    P.lateral += curveAmt * CENTRIFUGAL * speedPct * dt;
 
     // MURO SÓLIDO: el kart no se pasa de la pista; roza y frena contra la valla
     const LIMIT = ROAD_HALF + 1.5;
-    if (this.lateral > LIMIT || this.lateral < -LIMIT) {
-      this.lateral = Math.max(-LIMIT, Math.min(LIMIT, this.lateral));
-      if (this.speed > MAX_SPEED * 0.35) { this.speed *= 0.97; this.shake = Math.max(this.shake, 0.06); }
+    if (P.lateral > LIMIT || P.lateral < -LIMIT) {
+      P.lateral = Math.max(-LIMIT, Math.min(LIMIT, P.lateral));
+      if (P.speed > MAX_SPEED * 0.35) { P.speed *= 0.97; P.shake = Math.max(P.shake, 0.06); }
     }
     // inclinación del cuerpo (lean) hacia la curva, más marcada.
     // Nota: signo invertido para que el banqueo y el ángulo coincidan con el
     // sentido real del giro (izquierda = se angula a la izquierda en pantalla).
-    this.heading += ((-steerInput * 0.5 * speedPct) - this.heading) * Math.min(1, dt * 8);
+    P.heading += ((-steerInput * 0.5 * speedPct) - P.heading) * Math.min(1, dt * 8);
 
     // GIRO VISUAL (yaw): el kart se angula al volante, como un carro de verdad
     const targetYaw = -steerInput * 0.58 * (0.35 + 0.65 * speedPct);
-    this.steerYaw = (this.steerYaw || 0) + (targetYaw - (this.steerYaw || 0)) * Math.min(1, dt * 8);
+    P.steerYaw = (P.steerYaw || 0) + (targetYaw - (P.steerYaw || 0)) * Math.min(1, dt * 8);
     // ruedas delanteras giran con el volante
-    this.wheelSteer = (this.wheelSteer || 0) + (-steerInput * 0.55 - (this.wheelSteer || 0)) * Math.min(1, dt * 12);
+    P.wheelSteer = (P.wheelSteer || 0) + (-steerInput * 0.55 - (P.wheelSteer || 0)) * Math.min(1, dt * 12);
 
     // ----- RAMPAS-PANEL: al cruzar una rampa, SALTO PEQUEÑO + impulso -----
-    if (this.air) {
-      this.air.t += dt;
-      if (this.air.t >= this.air.dur) {             // aterriza
-        this.air = null;
-        this.shake = Math.max(this.shake, 0.08);
+    if (P.air) {
+      P.air.t += dt;
+      if (P.air.t >= P.air.dur) {             // aterriza
+        P.air = null;
+        P.shake = Math.max(P.shake, 0.08);
       }
     }
     const ramps = this.world.features && this.world.features.ramps;
-    if (ramps && !this.air) {
-      const prevU = this._lastU ?? this.u;
-      const nextU = this.u + (this.speed * dt) / TRACK_LENGTH;
+    if (ramps && !P.air) {
+      const prevU = P._lastU ?? P.u;
+      const nextU = P.u + (P.speed * dt) / TRACK_LENGTH;
       for (const ru of ramps) {
-        if (this._crossedU(prevU, nextU, ru) && this.speed > MAX_SPEED * 0.3) {
+        if (this._crossedU(prevU, nextU, ru) && P.speed > MAX_SPEED * 0.3) {
           // SOLO un saltito: parábola corta, sin turbo ni aceleración extra
           const vy = 12, g = 42;                    // salto pequeño y visible (~1.7 de alto)
-          this.air = { t: 0, dur: (2 * vy) / g, vy, g };
+          P.air = { t: 0, dur: (2 * vy) / g, vy, g };
           if (window.playPowerUse) window.playPowerUse();
           break;
         }
       }
     }
-    this._lastU = this.u;
+    P._lastU = P.u;
 
-    this.u += (this.speed * dt) / TRACK_LENGTH;
-    if (this.u >= 1) {
-      this.u -= 1;
-      this.lap += 1;
-      if (this.lap > this.totalLaps) {
-        this.finished = true;
-        this.lap = this.totalLaps;
-        this.phase = "finished";
-        this.finishTime = 0;
-        this.hud.message.textContent = "¡META!";
-        setTimeout(() => { if (this.finished) this.hud.message.textContent = ""; }, 1200);
-        this._showResults();
+    P.u += (P.speed * dt) / TRACK_LENGTH;
+    if (P.u >= 1) {
+      P.u -= 1;
+      P.lap += 1;
+      if (P.lap > this.totalLaps) {
+        P.finished = true;
+        P.lap = this.totalLaps;
+        P.finishTime = 0;
+        P.finishOrder = ++this._finishSeq;
+        this._setMessage("¡META!", P);
+        setTimeout(() => { if (P.finished) this._setMessage("", P); }, 1200);
+        // la carrera termina (resultados) cuando TODOS los humanos cruzaron
+        if (this.players.every((q) => q.finished)) {
+          this.finished = true;
+          this.phase = "finished";
+          this._showResults();
+        }
       }
     }
   }
 
   _updateRivals(dt) {
-    const playerProg = (this.lap - 1) + this.u;
+    // referencia de "goma elástica": el humano que va más adelante
+    const playerProg = Math.max(...this.players.map((P) => (P.lap - 1) + P.u));
     for (const r of this.rivals) {
       // velocidad objetivo = más alta que el jugador, pero frenando en curvas
       const f0 = trackFrame(r.u);
@@ -2188,7 +2263,12 @@ class Race {
       r.steerYaw = (r.steerYaw || 0) + (rTarget - (r.steerYaw || 0)) * Math.min(1, dt * 5);
 
       r.u += (r.speed * dt) / TRACK_LENGTH;
-      if (r.u >= 1) { r.u -= 1; r.laps += 1; }
+      if (r.u >= 1) {
+        r.u -= 1; r.laps += 1;
+        if (!r.finished && r.laps >= this.totalLaps) {
+          r.finished = true; r.finishOrder = ++this._finishSeq;
+        }
+      }
       r.progress = r.laps + r.u;
 
       // el rival usa su poder cuando vence su temporizador
@@ -2206,17 +2286,16 @@ class Race {
     if (this._aggroTimer > 0) return;
     this._aggroTimer = 1.8 + Math.random() * 1.8;   // ataque al líder cada ~2-4s
 
-    // ¿quién va de primero? (jugador o algún rival)
-    const playerProg = (this.lap - 1) + this.u;
-    let leader = "player", leaderProg = playerProg;
-    for (const r of this.rivals) {
-      const rp = r.progress ?? (r.laps + r.u);
+    // ¿quién va de primero? (cualquier corredor, humano o rival)
+    let leader = null, leaderProg = -Infinity;
+    for (const r of this.racers) {
+      const rp = this._rankOf(r);
       if (rp > leaderProg) { leaderProg = rp; leader = r; }
     }
 
     // sólo disparan los rivales que van por detrás del líder
     const shooters = this.rivals.filter(
-      (r) => r !== leader && (r.progress ?? (r.laps + r.u)) < leaderProg && !r.spin
+      (r) => r !== leader && this._rankOf(r) < leaderProg && !r.spin
     );
     if (!shooters.length) return;
     const shooter = shooters[(Math.random() * shooters.length) | 0];
@@ -2228,26 +2307,30 @@ class Race {
     // TOPE DURO definitivo: ni el jugador ni los rivales pueden pasar la valla,
     // pase lo que pase (choques, centrífuga, etc.). Es la única fuente de verdad.
     const WALL = ROAD_HALF + 1.2;
-    this.lateral = Math.max(-WALL, Math.min(WALL, this.lateral));
 
-    // jugador
-    const pf = trackFrame(this.u);
-    const px = pf.pos.x + pf.normal.x * this.lateral;
-    const pz = pf.pos.z + pf.normal.z * this.lateral;
-    this.playerKart.group.position.set(px, pf.pos.y + this._airHeight(this.air), pz);
-    const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
-    // trompo al recibir un impacto + giro del volante (yaw) para que se sienta carro
-    this.playerKart.group.rotation.y = yaw + (this.steerYaw || 0) + (this.playerSpin > 0 ? (this.playerSpinAngle || 0) : 0);
-    this.playerKart.group.rotation.z = this.heading;   // banqueo hacia el lado del giro (derecha = derecha)
-    // destello de la superestrella (invencible)
-    const starScl = this.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
-    this.playerKart.group.scale.setScalar(starScl);
-    this.playerKart.wheels.forEach((w, i) => {
-      w.rotation.x += this.speed * 0.03;
-      if (i < 2) w.rotation.y = this.wheelSteer || 0;   // ruedas delanteras giran
-    });
-    this.playerPos = pf;
-    this.playerXZ = { x: px, z: pz };
+    // jugadores
+    for (const P of this.players) {
+      P.lateral = Math.max(-WALL, Math.min(WALL, P.lateral));
+      const pf = trackFrame(P.u);
+      const px = pf.pos.x + pf.normal.x * P.lateral;
+      const pz = pf.pos.z + pf.normal.z * P.lateral;
+      P.kart.group.position.set(px, pf.pos.y + this._airHeight(P.air), pz);
+      const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
+      // trompo al recibir un impacto + giro del volante (yaw) para que se sienta carro
+      P.kart.group.rotation.y = yaw + (P.steerYaw || 0) + (P.playerSpin > 0 ? (P.playerSpinAngle || 0) : 0);
+      P.kart.group.rotation.z = P.heading;   // banqueo hacia el lado del giro
+      // destello de la superestrella (invencible) o encogido por rempálago
+      let scl = P.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
+      if (P.shrink > 0) scl *= 0.5;
+      P.kart.group.scale.setScalar(scl);
+      P.kart.wheels.forEach((w, i) => {
+        w.rotation.x += P.speed * 0.03;
+        if (i < 2) w.rotation.y = P.wheelSteer || 0;   // ruedas delanteras giran
+      });
+      P.pos = pf;
+      P.xz = { x: px, z: pz };
+      P.progress = (P.lap - 1) + P.u;
+    }
 
     // rivales
     for (const r of this.rivals) {
@@ -2264,12 +2347,12 @@ class Race {
     }
   }
 
-  _updateCamera(lerp) {
-    const f = this.playerPos;
+  _updateCamera(P, lerp) {
+    const f = P.pos;
     const back = 11, height = 6, look = 14;
-    const px = this.playerKart.group.position.x;
-    const py = this.playerKart.group.position.y;
-    const pz = this.playerKart.group.position.z;
+    const px = P.kart.group.position.x;
+    const py = P.kart.group.position.y;
+    const pz = P.kart.group.position.z;
     const targetPos = new THREE.Vector3(
       px - f.tangent.x * back,
       py + height,
@@ -2280,56 +2363,53 @@ class Race {
       py + 2.2,
       pz + f.tangent.z * look
     );
-    this.camPos.lerp(targetPos, lerp);
-    this.camLook.lerp(targetLook, lerp);
-    this.camera.position.copy(this.camPos);
-    if (this.shake > 0) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * 1.6;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 1.6;
+    P.camPos.lerp(targetPos, lerp);
+    P.camLook.lerp(targetLook, lerp);
+    P.camera.position.copy(P.camPos);
+    if (P.shake > 0) {
+      P.camera.position.x += (Math.random() - 0.5) * P.shake * 1.6;
+      P.camera.position.y += (Math.random() - 0.5) * P.shake * 1.6;
     }
-    this.camera.lookAt(this.camLook);
+    P.camera.lookAt(P.camLook);
   }
 
   _updateHUD() {
-    this.hud.lap.textContent = `LAP ${Math.min(this.lap, this.totalLaps)}/${this.totalLaps}`;
     const t = this.raceTime;
     const m = Math.floor(t / 60);
     const s = Math.floor(t % 60);
     const cs = Math.floor((t * 100) % 100);
-    this.hud.time.textContent = `${m}'${String(s).padStart(2, "0")}"${String(cs).padStart(2, "0")}`;
+    const timeStr = `${m}'${String(s).padStart(2, "0")}"${String(cs).padStart(2, "0")}`;
 
-    // ranking
-    const playerProgress = (this.lap - 1) + this.u;
-    const ranking = this.rivals.map((r) => ({ r, progress: r.progress ?? r.laps + r.u }));
-    ranking.push({ player: true, progress: playerProgress });
-    ranking.sort((a, b) => b.progress - a.progress);
-
-    let place = 1;
-    ranking.forEach((entry, i) => {
-      const slot = this.posSlots[i];
-      const num = slot.querySelector(".pos-num");
-      const face = slot.querySelector(".pos-face");
-      num.textContent = i + 1;
-      if (entry.player) {
-        face.src = this.character.photo;
-        slot.classList.add("is-player");
-        place = i + 1;
-      } else {
-        face.src = entry.r.character.photo;
-        slot.classList.remove("is-player");
-      }
-    });
+    // ranking global (todos los corredores) por progreso
+    const ranking = this.racers
+      .map((r) => ({ r, progress: this._rankOf(r) }))
+      .sort((a, b) => b.progress - a.progress);
 
     const suffix = ["th", "st", "nd", "rd"];
-    const ord = (place % 10 < 4 && Math.floor(place / 10) !== 1) ? suffix[place % 10] : "th";
-    this.hud.place.firstChild && (this.hud.place.childNodes[0].nodeValue = String(place));
-    this.hud.place.innerHTML = `${place}<span>${ord}</span>`;
+    for (const P of this.players) {
+      const h = P.hud; if (!h) continue;
+      h.lap.textContent = `LAP ${Math.min(P.lap, this.totalLaps)}/${this.totalLaps}`;
+      h.time.textContent = timeStr;
 
-    this._drawMinimap(ranking);
+      let place = 1;
+      ranking.forEach((entry, i) => {
+        const slot = h.posSlots[i]; if (!slot) return;
+        slot.querySelector(".pos-num").textContent = i + 1;
+        slot.querySelector(".pos-face").src = entry.r.character.photo;
+        const mine = entry.r === P;
+        slot.classList.toggle("is-player", mine);
+        if (mine) place = i + 1;
+      });
+
+      const ord = (place % 10 < 4 && Math.floor(place / 10) !== 1) ? suffix[place % 10] : "th";
+      h.place.innerHTML = `${place}<span>${ord}</span>`;
+
+      this._drawMinimap(P, ranking);
+    }
   }
 
-  _drawMinimap() {
-    const cv = this.hud.minimap;
+  _drawMinimap(P) {
+    const cv = P.hud && P.hud.minimap;
     if (!cv) return;
     const ctx = cv.getContext("2d");
     const W = cv.width, H = cv.height;
@@ -2350,14 +2430,16 @@ class Race {
     });
     ctx.stroke();
 
-    for (const r of this.rivals) {
-      if (!r.xz) continue;
+    // los demás corredores
+    for (const r of this.racers) {
+      if (r === P || !r.xz) continue;
       const [X, Y] = toXY(r.xz.x, r.xz.z);
       ctx.fillStyle = r.character.color || "#fff";
       ctx.beginPath(); ctx.arc(X, Y, 4, 0, Math.PI * 2); ctx.fill();
     }
-    if (this.playerXZ) {
-      const [X, Y] = toXY(this.playerXZ.x, this.playerXZ.z);
+    // este jugador (punto grande con borde)
+    if (P.xz) {
+      const [X, Y] = toXY(P.xz.x, P.xz.z);
       ctx.fillStyle = "#fff";
       ctx.beginPath(); ctx.arc(X, Y, 6, 0, Math.PI * 2); ctx.fill();
       ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.stroke();
