@@ -124,6 +124,51 @@ const WORLDS = [
       ramps: [0.21, 0.52, 0.80],                  // paneles-rampa (salto pequeño)
     },
   },
+
+  // ---------------- MUNDO 4: Navidad colombiana (de noche, pólvora) ----------
+  {
+    id: "navidad",
+    name: "MUNDO 4",
+    subtitle: "NAVIDAD COLOMBIANA",
+    roadWidth: 36,
+    // Pueblo de montaña en diciembre: subidas y bajadas EMPINADAS.
+    build: function () {
+      const pts = [];
+      const rx = 235, rz = 175, n = 16;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const wobble = 1 + 0.12 * Math.sin(a * 3) + 0.07 * Math.cos(a * 2);
+        const x = Math.cos(a) * rx * wobble;
+        const z = Math.sin(a) * rz * wobble;
+        // relieve fuerte: lomas altas y bajones (pueblo empinado)
+        const y = 20 + 15 * Math.sin(a * 2) + 9 * Math.sin(a * 3);
+        pts.push(new THREE.Vector3(x, y, z));
+      }
+      return pts;
+    },
+    theme: {
+      sky: ["#04060f", "#0a1430", "#2a1d3a"],     // noche: cenit negro-azul, horizonte morado
+      fog: [0x0a1226, 150, 500],
+      hemi: [0x2a3a66, 0x0a0c16],                 // luna tenue arriba, suelo oscuro
+      grass: ["#16311d", "#1b3b24"],              // césped oscuro de noche
+      wall: ["#c81d25", "#1f8a3b"],               // vallas rojo/verde navidad
+      pano: "night",
+      night: true,
+    },
+    features: {
+      bigHills: true,
+      fireworks: true,                            // pólvora estallando en el cielo
+      christmas: true,                            // casas con luces + iglesia + pinos
+      // muñecos de año viejo SENTADOS al borde de la pista (nunca en el asfalto).
+      // u = punto del circuito (0..1), side = 1 derecha / -1 izquierda.
+      anoViejos: [
+        { u: 0.08, side: 1, scale: 1.2 },
+        { u: 0.30, side: -1, scale: 1.2 },
+        { u: 0.55, side: 1, scale: 1.2 },
+        { u: 0.80, side: -1, scale: 1.2 },
+      ],
+    },
+  },
 ];
 
 // ---------- Estado activo (lo que lee race.js) ----------

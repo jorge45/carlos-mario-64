@@ -100,10 +100,16 @@ class Race {
 
     this.maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
 
-    scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], 1.05));
-    const sun = new THREE.DirectionalLight(0xffffff, 0.75);
+    const night = !!th.night;
+    scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], night ? 0.85 : 1.05));
+    // De día: sol blanco fuerte. De noche: luz de luna azulada y tenue.
+    const sun = new THREE.DirectionalLight(night ? 0x9fb4ff : 0xffffff, night ? 0.3 : 0.75);
     sun.position.set(80, 160, 60);
     scene.add(sun);
+    if (night) {
+      // relleno cálido bajo, como el resplandor de las luces del pueblo
+      scene.add(new THREE.AmbientLight(0x3a2a44, 0.6));
+    }
   }
 
   _skyTexture() {
@@ -263,11 +269,16 @@ class Race {
     if (feat.grandstand) this._buildStadium(feat.grandstand);
     if (feat.ramps) this._buildRampPads(feat.ramps);
     if (feat.buildings) this._buildBuildings();
+    if (feat.christmas) this._buildChristmasTown();
+    if (feat.anoViejos) this._buildAnoViejos(feat.anoViejos);
+    if (feat.fireworks) this._buildFireworks();
 
-    // Vallas publicitarias y tiendas con logos (en todas las pistas)
-    this._loadAds();
-    this._buildBillboards();
-    this._buildStores();
+    // Vallas publicitarias y tiendas con logos (no en el pueblo navideño de noche)
+    if (!this.world.theme.night) {
+      this._loadAds();
+      this._buildBillboards();
+      this._buildStores();
+    }
   }
 
   // ---------------- Publicidad: vallas y tiendas (D1, ara, jovex) ----------
@@ -905,6 +916,8 @@ class Race {
   }
 
   _buildScenery() {
+    const night = !!this.world.theme.night;
+    if (night) { this._buildNightScenery(); return; }
     // Panorama de montañas verdes alrededor (cilindro con textura pintada)
     const panoTex = this._canvasTexture((g, w, h) => {
       const sky = g.createLinearGradient(0, 0, 0, h);
@@ -978,6 +991,444 @@ class Race {
       s.scale.setScalar(1.3);
       this.scene.add(s);
     }
+  }
+
+  // ---------------- Escenario NOCTURNO (Mundo 4: Navidad) ----------------
+  _buildNightScenery() {
+    // Panorama: montañas oscuras en silueta con lucecitas del pueblo en la falda.
+    const panoTex = this._canvasTexture((g, w, h) => {
+      const sky = g.createLinearGradient(0, 0, 0, h);
+      sky.addColorStop(0, "#05070f");
+      sky.addColorStop(0.6, "#0b1430");
+      sky.addColorStop(1, "#241836");       // resplandor morado del horizonte
+      g.fillStyle = sky; g.fillRect(0, 0, w, h);
+      // capas de montañas negras
+      const layers = [["#0c1526", 0.58], ["#0a1120", 0.70], ["#070c18", 0.84]];
+      for (const [color, base] of layers) {
+        g.fillStyle = color;
+        g.beginPath(); g.moveTo(0, h); g.lineTo(0, h * base);
+        let x = 0;
+        while (x < w) {
+          const peak = h * base - (40 + Math.random() * 90);
+          g.quadraticCurveTo(x + 40, peak, x + 90, h * base);
+          x += 90;
+        }
+        g.lineTo(w, h); g.closePath(); g.fill();
+      }
+      // lucecitas del pueblo salpicadas en la falda de la montaña
+      const tints = ["#ffd98a", "#ff6b6b", "#7dff8a", "#89c9ff", "#fff2b0"];
+      for (let i = 0; i < 260; i++) {
+        g.fillStyle = tints[(Math.random() * tints.length) | 0];
+        const y = h * (0.6 + Math.random() * 0.32);
+        g.fillRect(Math.random() * w, y, 1.6, 1.6);
+      }
+    }, 1024, 256);
+    panoTex.wrapS = THREE.RepeatWrapping;
+    panoTex.repeat.set(4, 1);
+    const pano = new THREE.Mesh(
+      new THREE.CylinderGeometry(620, 620, 220, 48, 1, true),
+      new THREE.MeshBasicMaterial({ map: panoTex, side: THREE.BackSide, fog: false })
+    );
+    pano.position.y = 60;
+    this.scene.add(pano);
+
+    // Campo de estrellas (puntos blancos altos en el cielo)
+    const starGeo = new THREE.BufferGeometry();
+    const N = 600, sp = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = 400 + Math.random() * 180;
+      sp[i * 3] = Math.cos(a) * d;
+      sp[i * 3 + 1] = 120 + Math.random() * 260;
+      sp[i * 3 + 2] = Math.sin(a) * d;
+    }
+    starGeo.setAttribute("position", new THREE.BufferAttribute(sp, 3));
+    const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({
+      map: this._sparkTexture(), color: 0xffffff, size: 3.5, sizeAttenuation: false,
+      transparent: true, opacity: 0.95, depthWrite: false, fog: false,
+    }));
+    stars.frustumCulled = false;
+    this.scene.add(stars);
+
+    // Luna
+    const moon = new THREE.Mesh(
+      new THREE.SphereGeometry(26, 24, 24),
+      new THREE.MeshBasicMaterial({ color: 0xf3f0d8, fog: false })
+    );
+    moon.position.set(-320, 230, -260);
+    this.scene.add(moon);
+  }
+
+  // ---------------- Fuegos artificiales / pólvora (Mundo 4) ----------------
+  // Textura redonda y suave (brillo radial) para que los Points se vean como
+  // chispas/estrellas y NO como cuadrados.
+  _sparkTexture() {
+    if (this._sparkTex) return this._sparkTex;
+    const c = document.createElement("canvas");
+    c.width = c.height = 64;
+    const g = c.getContext("2d");
+    const grad = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, "rgba(255,255,255,1)");
+    grad.addColorStop(0.35, "rgba(255,255,255,0.85)");
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = grad;
+    g.fillRect(0, 0, 64, 64);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    this._sparkTex = t;
+    return t;
+  }
+
+  _buildFireworks() {
+    this.fireworks = [];
+    const COLORS = [0xff4d4d, 0x4dff6a, 0xffd24d, 0x4db6ff, 0xff6bd6, 0xffffff, 0xb36bff];
+    const COUNT = 16;                       // estallidos simultáneos en el cielo
+    const spark = this._sparkTexture();
+    for (let i = 0; i < COUNT; i++) {
+      const N = 160;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+      const mat = new THREE.PointsMaterial({
+        map: spark, color: 0xffffff, size: 11, sizeAttenuation: true, transparent: true,
+        opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+      });
+      const pts = new THREE.Points(geo, mat);
+      pts.frustumCulled = false;            // nunca recortar (el origen cambia cada ciclo)
+      this.scene.add(pts);
+      const b = {
+        pts, geo, mat, N, colors: COLORS,
+        origin: new THREE.Vector3(),
+        vel: new Float32Array(N * 3),
+        t: 0, life: 1.8, wait: 0.2 + i * 0.35 + Math.random() * 0.6, // arranque escalonado
+      };
+      this.fireworks.push(b);
+    }
+  }
+
+  _resetFirework(b) {
+    // En el cielo, bien ALTO y POR FUERA del anillo de la pista (radio ~235),
+    // para que las chispas que caen nunca lluevan sobre la cámara del jugador.
+    const a = Math.random() * Math.PI * 2;
+    const d = 260 + Math.random() * 200;
+    b.origin.set(Math.cos(a) * d, 175 + Math.random() * 135, Math.sin(a) * d);
+    b.mat.color.setHex(b.colors[(Math.random() * b.colors.length) | 0]);
+    b.life = 1.2 + Math.random() * 1.0;
+    b.t = 0;
+    const spd = 40 + Math.random() * 42;
+    for (let i = 0; i < b.N; i++) {
+      // dirección aleatoria sobre una esfera -> estallido redondo
+      const th = Math.acos(2 * Math.random() - 1), ph = Math.random() * Math.PI * 2;
+      const r = spd * (0.55 + Math.random() * 0.45);
+      b.vel[i * 3] = Math.sin(th) * Math.cos(ph) * r;
+      b.vel[i * 3 + 1] = Math.cos(th) * r;
+      b.vel[i * 3 + 2] = Math.sin(th) * Math.sin(ph) * r;
+    }
+    // no en todos los estallidos, para una cadencia de pólvora más natural
+    if (Math.random() < 0.45 && window.playPolvora) window.playPolvora();
+  }
+
+  _updateFireworks(dt) {
+    if (!this.fireworks) return;
+    const G = 11;
+    for (const b of this.fireworks) {
+      if (b.wait > 0) {
+        b.wait -= dt;
+        b.mat.opacity = 0;
+        if (b.wait > 0) continue;
+        this._resetFirework(b);     // se acabó la espera: lanza el estallido
+      }
+      b.t += dt;
+      const p = b.geo.attributes.position.array, t = b.t;
+      for (let i = 0; i < b.N; i++) {
+        const k = i * 3;
+        p[k]     = b.origin.x + b.vel[k] * t;
+        p[k + 1] = b.origin.y + b.vel[k + 1] * t - 0.5 * G * t * t;
+        p[k + 2] = b.origin.z + b.vel[k + 2] * t;
+      }
+      b.geo.attributes.position.needsUpdate = true;
+      // destello fuerte al inicio que se apaga poco a poco
+      b.mat.opacity = Math.max(0, 1 - t / b.life);
+      b.mat.size = 11 * (1 - 0.35 * (t / b.life));
+      if (t >= b.life) b.wait = 0.25 + Math.random() * 1.8;
+    }
+  }
+
+  // ---------------- Pueblo navideño: casas con luces + iglesia (Mundo 4) ----
+  _buildChristmasTown() {
+    const LIGHTS = [0xff4d4d, 0x4dff6a, 0xffd24d, 0x4db6ff, 0xff6bd6];
+    // casas con techo a dos aguas y ristras de luces de colores en el alero
+    const wallMats = [0xe9d8b0, 0xcdb48c, 0xb0623f, 0x8fa9c0].map(
+      (c) => new THREE.MeshLambertMaterial({ color: c })
+    );
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x5a3326 });
+    const winMat = new THREE.MeshBasicMaterial({ color: 0xffe6a0 });   // ventanas encendidas
+    const spots = [[-80, -60], [80, -60], [-80, 70], [95, 75], [0, -150], [-150, 20]];
+    for (let i = 0; i < spots.length; i++) {
+      const [x, z] = spots[i];
+      if (this._nearTrack(x, z, ROAD_HALF + 10)) continue;
+      const grp = new THREE.Group();
+      const w = 20 + Math.random() * 12, h = 13 + Math.random() * 8, d = 18 + Math.random() * 10;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), wallMats[i % wallMats.length]);
+      body.position.y = h / 2; grp.add(body);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.82, 7, 4), roofMat);
+      roof.position.y = h + 3.5; roof.rotation.y = Math.PI / 4; grp.add(roof);
+      // ventanas encendidas en la fachada
+      for (const sx of [-w / 4, w / 4]) {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(3.5, 4), winMat);
+        win.position.set(sx, h * 0.5, d / 2 + 0.05); grp.add(win);
+      }
+      // ristra de luces de colores bajo el alero (esferitas emisivas)
+      const nb = 14;
+      for (let b = 0; b <= nb; b++) {
+        const color = LIGHTS[b % LIGHTS.length];
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.45, 8, 8),
+          new THREE.MeshBasicMaterial({ color })
+        );
+        const t = b / nb;
+        bulb.position.set(-w / 2 + t * w, h + 0.4 + Math.sin(t * Math.PI) * 0.6, d / 2 + 0.3);
+        grp.add(bulb);
+      }
+      grp.position.set(x, this._nearestTrackY(x, z) - 1, z);
+      this.scene.add(grp);
+    }
+
+    // Iglesia del pueblo: colocada en un claro del infield, lejos de la pista.
+    // Se buscan varios puntos y se usa el primero que no toque el asfalto.
+    const churchSpots = [[0, 0], [-40, 20], [40, -20], [0, 40], [0, -40]];
+    for (const [cx, cz] of churchSpots) {
+      if (!this._nearTrack(cx, cz, ROAD_HALF + 55)) { this._buildChurch(cx, cz); break; }
+    }
+
+    // Árboles de Navidad grandes con luces y estrella en la punta.
+    this._buildChristmasTrees();
+  }
+
+  // Estrella de 5 puntas con brillo (para la punta de los pinos)
+  _starTexture() {
+    return this._canvasTexture((g, w, h) => {
+      g.clearRect(0, 0, w, h);
+      const cx = w / 2, cy = h / 2, R = w * 0.46, r = R * 0.42;
+      g.fillStyle = "#fff6b0";
+      g.shadowColor = "#ffe24d"; g.shadowBlur = w * 0.18;
+      g.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI / 2 + i * Math.PI / 5;
+        const rad = i % 2 === 0 ? R : r;
+        const px = cx + Math.cos(ang) * rad, py = cy + Math.sin(ang) * rad;
+        i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+      }
+      g.closePath(); g.fill();
+    }, 64, 64);
+  }
+
+  _buildChristmasTrees() {
+    const green = new THREE.MeshLambertMaterial({ color: 0x1f6b35, flatShading: true });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5a3a22 });
+    const LIGHTS = [0xff4d4d, 0x4dff6a, 0xffd24d, 0x4db6ff, 0xff6bd6, 0xffffff];
+    const starTex = this._starTexture();
+    // pinos repartidos al borde de la pista, en ambos lados
+    const specs = [
+      { u: 0.03, side: -1 }, { u: 0.18, side: 1 }, { u: 0.33, side: -1 },
+      { u: 0.47, side: 1 }, { u: 0.62, side: -1 }, { u: 0.74, side: 1 },
+      { u: 0.86, side: -1 }, { u: 0.95, side: 1 },
+    ];
+    for (const sp of specs) {
+      const f = trackFrame(sp.u);
+      const dist = ROAD_HALF + 16;
+      const x = f.pos.x + f.normal.x * dist * sp.side;
+      const z = f.pos.z + f.normal.z * dist * sp.side;
+      if (this._nearTrack(x, z, ROAD_HALF + 7)) continue;   // nunca sobre el asfalto
+      const g = new THREE.Group();
+      // tronco
+      const tk = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.1, 3, 8), trunkMat);
+      tk.position.y = 1.5; g.add(tk);
+      // copa en tres pisos de conos
+      const tiers = [{ r: 5, h: 7, y: 5.5 }, { r: 3.9, h: 6, y: 9.5 }, { r: 2.7, h: 5, y: 13 }];
+      for (const t of tiers) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(t.r, t.h, 10), green);
+        cone.position.y = t.y; g.add(cone);
+      }
+      // luces de colores salpicadas por la copa (esferitas emisivas)
+      for (let k = 0; k < 28; k++) {
+        const yy = 4 + Math.random() * 11;
+        const rad = ((16 - yy) / 2.6) * (0.55 + Math.random() * 0.5);
+        const ang = Math.random() * Math.PI * 2;
+        const bulb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.32, 6, 6),
+          new THREE.MeshBasicMaterial({ color: LIGHTS[k % LIGHTS.length] })
+        );
+        bulb.position.set(Math.cos(ang) * rad, yy, Math.sin(ang) * rad);
+        g.add(bulb);
+      }
+      // estrella dorada que brilla en la punta
+      const star = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: starTex, transparent: true, depthWrite: false,
+        blending: THREE.AdditiveBlending, fog: false,
+      }));
+      star.position.y = 17.3; star.scale.setScalar(4.2);
+      g.add(star);
+
+      g.position.set(x, f.pos.y - 1, z);
+      this.scene.add(g);
+    }
+  }
+
+  // Iglesia estilo colonial: nave con techo a dos aguas, campanario con cúpula,
+  // cruz, puerta y vitrales iluminados. Mide bien y se arma sobre su propia base.
+  _buildChurch(x, z) {
+    const g = new THREE.Group();
+    const stone = new THREE.MeshLambertMaterial({ color: 0xe6ddc4 });
+    const roofMat = new THREE.MeshLambertMaterial({ color: 0x7a2d24 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0xffd98a });
+    const NW = 20, NH = 18, ND = 30;        // nave: ancho, alto, fondo
+
+    // nave
+    const nave = new THREE.Mesh(new THREE.BoxGeometry(NW, NH, ND), stone);
+    nave.position.y = NH / 2; g.add(nave);
+    // techo a dos aguas: prisma triangular (3 lados) ACOSTADO a lo largo del fondo
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(NW * 0.62, NW * 0.62, ND, 3), roofMat);
+    roof.rotation.x = Math.PI / 2;          // el eje del prisma queda a lo largo de Z
+    roof.rotation.y = Math.PI / 6;          // apoya el lomo arriba (cumbrera)
+    roof.position.y = NH + NW * 0.30; g.add(roof);
+
+    // campanario al frente (sobre la fachada +Z)
+    const TW = 9, TH = 30;
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(TW, TH, TW), stone);
+    tower.position.set(0, TH / 2, ND / 2 + 1); g.add(tower);
+    // arco del campanario (hueco iluminado)
+    const belfry = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 6), glow);
+    belfry.position.set(0, TH - 7, ND / 2 + TW / 2 + 1.05); g.add(belfry);
+    // cúpula + cruz
+    const dome = new THREE.Mesh(new THREE.ConeGeometry(TW * 0.7, 8, 12), roofMat);
+    dome.position.set(0, TH + 4, ND / 2 + 1); g.add(dome);
+    const crossMat = new THREE.MeshBasicMaterial({ color: 0xfff2c0 });
+    const cv = new THREE.Mesh(new THREE.BoxGeometry(0.7, 4.5, 0.7), crossMat);
+    cv.position.set(0, TH + 11, ND / 2 + 1); g.add(cv);
+    const ch = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.7, 0.7), crossMat);
+    ch.position.set(0, TH + 11, ND / 2 + 1); g.add(ch);
+
+    // puerta y vitrales iluminados en la fachada (+Z)
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(4.5, 8), glow);
+    door.position.set(0, 4, ND / 2 + 0.1); g.add(door);
+    // vitrales a los lados (caras +X y -X de la nave)
+    for (const sx of [-1, 1]) {
+      for (let k = -1; k <= 1; k++) {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 6), glow);
+        win.position.set(sx * (NW / 2 + 0.1), 10, k * 8);
+        win.rotation.y = sx * Math.PI / 2; g.add(win);
+      }
+    }
+    // luz cálida que baña la fachada
+    const lamp = new THREE.PointLight(0xffcf8a, 1.4, 140, 2);
+    lamp.position.set(0, 16, ND / 2 + 14); g.add(lamp);
+
+    g.position.set(x, this._nearestTrackY(x, z) - 2, z);
+    g.rotation.y = Math.atan2(-x, -z);      // la fachada mira hacia el centro/pista
+    this.scene.add(g);
+  }
+
+  // Altura (y) de la carretera más cercana a (x,z). En los mundos con lomas la
+  // pista flota sobre el césped, así que los adornos de borde se apoyan a ESA
+  // altura para no quedar enterrados (antes solo asomaba el sombrero).
+  _nearestTrackY(x, z) {
+    let best = Infinity, by = 0;
+    const N = 240;
+    for (let i = 0; i < N; i++) {
+      const p = TRACK_CURVE.getPointAt(i / N);
+      const dx = p.x - x, dz = p.z - z, d = dx * dx + dz * dz;
+      if (d < best) { best = d; by = p.y; }
+    }
+    return by;
+  }
+
+  // ---------------- Muñecos de AÑO VIEJO sentados (Mundo 4) ----------------
+  // Van SIEMPRE al borde de la pista (por fuera del muro), mirando a la carrera.
+  _buildAnoViejos(list) {
+    for (const s of list) {
+      const side = s.side || 1;
+      const f = trackFrame(s.u);
+      const dist = ROAD_HALF + 9 + (s.dist || 0);
+      const x = f.pos.x + f.normal.x * dist * side;
+      const z = f.pos.z + f.normal.z * dist * side;
+      const g = this._anoViejo();
+      g.position.set(x, f.pos.y - 1, z);
+      // la cara/frente del muñeco (+Z local) mira hacia la pista
+      g.rotation.y = Math.atan2(-f.normal.x * side, -f.normal.z * side) + (s.rot || 0);
+      g.scale.multiplyScalar(s.scale || 1);
+      this.scene.add(g);
+    }
+  }
+
+  // Muñeco de trapo sentado: camisa roja, pantalón blanco, sombrero, guantes
+  // negros, franjas naranjas reflectivas y botella de aguardiente en la mano.
+  _anoViejo() {
+    const g = new THREE.Group();
+    const shirt = new THREE.MeshLambertMaterial({ color: 0xc94f55 });   // camisa rosada/roja
+    const pants = new THREE.MeshLambertMaterial({ color: 0xeeeae0 });   // pantalón blanco
+    const glove = new THREE.MeshLambertMaterial({ color: 0x111111 });   // guantes negros
+    const skin = new THREE.MeshLambertMaterial({ color: 0xd9a06a });
+    const hair = new THREE.MeshLambertMaterial({ color: 0x111111 });
+    const hatMat = new THREE.MeshLambertMaterial({ color: 0xf2ead2 });  // sombrero paisa
+    const vest = new THREE.MeshLambertMaterial({ color: 0xff7a1a, emissive: 0x5a2600 }); // reflectivo
+    const bottleMat = new THREE.MeshLambertMaterial({ color: 0xc98a2a, emissive: 0x3a2706 });
+
+    // silla plástica roja de fondo
+    const chair = new THREE.MeshLambertMaterial({ color: 0x9a2b2b });
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(5, 0.5, 4.5), chair);
+    seat.position.set(0, 3, 0); g.add(seat);
+    const back = new THREE.Mesh(new THREE.BoxGeometry(5, 5, 0.5), chair);
+    back.position.set(0, 5.5, -2); g.add(back);
+
+    // pelvis + torso (sentado, apoyado en la silla)
+    const pelvis = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.6, 2.8), pants);
+    pelvis.position.set(0, 3.9, -0.4); g.add(pelvis);
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(3.6, 4.4, 2.4), shirt);
+    torso.position.set(0, 6.6, -0.8); torso.rotation.x = -0.1; g.add(torso);
+
+    // muslos hacia adelante + pantorrillas hacia abajo (pantalón blanco)
+    const thighGeo = new THREE.BoxGeometry(1.4, 1.4, 4);
+    for (const sx of [-0.9, 0.9]) {
+      const th = new THREE.Mesh(thighGeo, pants); th.position.set(sx, 3.9, 1.6); g.add(th);
+      const shin = new THREE.Mesh(new THREE.BoxGeometry(1.3, 4, 1.3), pants);
+      shin.position.set(sx, 1.9, 3.3); g.add(shin);
+      const boot = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1, 2.2), glove);
+      boot.position.set(sx, 0.4, 4.1); g.add(boot);
+    }
+
+    // brazos con franja reflectiva y guante; el derecho sostiene la botella
+    const armGeo = new THREE.BoxGeometry(1.1, 3.6, 1.1);
+    const armL = new THREE.Mesh(armGeo, shirt); armL.position.set(-2.4, 6.4, -0.2); armL.rotation.z = 0.35; g.add(armL);
+    const armR = new THREE.Mesh(armGeo, shirt); armR.position.set(2.4, 6.2, 0.4); armR.rotation.z = -0.5; g.add(armR);
+    // franjas naranjas en las muñecas
+    for (const [sx, sy] of [[-2.7, 4.9], [2.8, 4.8]]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.6, 1.25), vest);
+      band.position.set(sx, sy, 0.1); g.add(band);
+    }
+    const handL = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), glove); handL.position.set(-2.9, 4.4, 0); g.add(handL);
+    const handR = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.1, 1.1), glove); handR.position.set(3.0, 4.3, 0.6); g.add(handR);
+    // botella de aguardiente en la mano derecha / regazo
+    const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 3.2, 10), bottleMat);
+    bottle.position.set(1.5, 5.2, 1.6); bottle.rotation.x = 0.5; g.add(bottle);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.2, 8), bottleMat);
+    neck.position.set(1.9, 6.6, 1.0); neck.rotation.x = 0.5; g.add(neck);
+
+    // cabeza: cara de trapo, pelo negro y sombrero paisa
+    const head = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 2.3), skin);
+    head.position.set(0, 10, -0.9); g.add(head);
+    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(2.7, 1.4, 2.6), hair);
+    hairTop.position.set(0, 11.2, -1.1); g.add(hairTop);
+    // bigote
+    const mous = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.4, 0.3), hair);
+    mous.position.set(0, 9.4, 0.3); g.add(mous);
+    // sombrero: ala + copa
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 0.25, 16), hatMat);
+    brim.position.set(0, 11.9, -0.9); g.add(brim);
+    const crown = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.6, 1.4, 16), hatMat);
+    crown.position.set(0, 12.6, -0.9); g.add(crown);
+    const bandHat = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.62, 0.4, 16), new THREE.MeshLambertMaterial({ color: 0x2a2a2a }));
+    bandHat.position.set(0, 12.1, -0.9); g.add(bandHat);
+    return g;
   }
 
   // ---------------- Karts (carros de balineras colombianos) ----------------
@@ -1889,6 +2340,7 @@ class Race {
     if (this.phase !== "racing" && this.phase !== "finished") {
       this._updateIntro(dt);
       this._placeRacers();
+      this._updateFireworks(dt);
       this._updateHUD();
       return;
     }
@@ -1924,6 +2376,7 @@ class Race {
     this._updateItems(dt);
     this._updateProjectiles(dt);
     this._updateBananas(dt);
+    this._updateFireworks(dt);
     this._handleCollisions();
 
     for (const P of this.players) {

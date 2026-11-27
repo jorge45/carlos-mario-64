@@ -31,8 +31,9 @@ function isHuman(id) {
 }
 
 // ---------- COPAS ----------
-// La copa "COLOMBIA CITY" corre los tres mundos seguidos (Gran Premio). Las
-// demás copas quedan bloqueadas ("próximamente") mientras se terminan de hacer.
+// La copa "COLOMBIA CITY" corre todos los mundos seguidos (Gran Premio),
+// incluido el Mundo 4 de Navidad. Las demás copas quedan bloqueadas
+// ("próximamente") mientras se terminan de hacer.
 const CUPS = [
   { name: "COLOMBIA CITY", maps: WORLDS.map((w, i) => i), locked: false },
   { name: "PRÓXIMAMENTE", maps: null, locked: true },
@@ -96,6 +97,7 @@ const WORLD_MUSIC = [
   encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"), // Mundo 1
   "sonidos/mundo2_full.mp3",                                     // Mundo 2
   "sonidos/mundo3_full.mp3",                                     // Mundo 3
+  "sonidos/mundo4_full.mp3",                                     // Mundo 4 (Navidad)
 ];
 const bgMusic = new Audio(WORLD_MUSIC[0]);
 bgMusic.loop = true;
@@ -176,6 +178,43 @@ function playBump() {
   }
 }
 window.playBump = playBump;
+
+// ---------- PÓLVORA: estallido sintetizado (Mundo 4, Navidad) ----------
+// No usa mp3: genera el "boom" grave + crepitar con ruido blanco y WebAudio,
+// así cada fuego artificial suena distinto. Volumen bajo para no tapar la música.
+let lastPolvora = 0;
+function playPolvora() {
+  const ctx = sfxCtx;                     // solo si el audio ya está activo
+  if (!ctx || ctx.state !== "running") return;
+  const now = performance.now();
+  if (now - lastPolvora < 120) return;    // evita solapes
+  lastPolvora = now;
+  const t0 = ctx.currentTime;
+  // "boom" grave
+  const osc = ctx.createOscillator();
+  osc.type = "sine";
+  osc.frequency.setValueAtTime(130, t0);
+  osc.frequency.exponentialRampToValueAtTime(42, t0 + 0.35);
+  const bg = ctx.createGain();
+  bg.gain.setValueAtTime(0.18, t0);
+  bg.gain.exponentialRampToValueAtTime(0.001, t0 + 0.4);
+  osc.connect(bg).connect(ctx.destination);
+  osc.start(t0); osc.stop(t0 + 0.45);
+  // crepitar: ráfaga de ruido blanco
+  const dur = 0.5;
+  const buf = ctx.createBuffer(1, (ctx.sampleRate * dur) | 0, ctx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+  const noise = ctx.createBufferSource(); noise.buffer = buf;
+  const hp = ctx.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 1200;
+  const ng = ctx.createGain();
+  ng.gain.setValueAtTime(0.0, t0 + 0.05);
+  ng.gain.linearRampToValueAtTime(0.12, t0 + 0.09);
+  ng.gain.exponentialRampToValueAtTime(0.001, t0 + 0.5);
+  noise.connect(hp).connect(ng).connect(ctx.destination);
+  noise.start(t0 + 0.05);
+}
+window.playPolvora = playPolvora;
 
 // ---------- SONIDO DE CHOQUE REAL (clip de YouTube, alterna A/B) ----------
 // Suena cuando un kart se estrella. Se oye más fuerte cuanto más cerca está el
