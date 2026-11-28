@@ -1,47 +1,67 @@
-# Carlos Mario 64
+# Carlos Mario 64 🏁
 
-Un homenaje casero a Mario Kart 64, con personajes propios. Corre en el navegador (PC o TV conectada por HDMI), controlado por teclado.
+Un homenaje casero a **Mario Kart 64**, con personajes propios. Corre en el navegador y es **open source** (licencia [MIT](LICENSE)) — cualquiera puede jugarlo, modificarlo y aportar.
 
-## Cómo jugar
+## 🎮 Tres formas de jugar
 
-No requiere instalación ni build. Solo necesitas servir la carpeta por HTTP (los navegadores bloquean algunos recursos al abrir `index.html` directo con doble clic):
+1. **Teclado** (PC o TV por HDMI) — flechas / `WASD`.
+2. **Celular como mando** — escaneas un QR y tu celular controla el juego del PC (hasta **2 jugadores** en pantalla dividida, un celular cada uno).
+3. **Directo en el celular** — abres el juego en el celular y aparecen **controles táctiles** en pantalla (D-pad + botones A/B). Sin PC.
+
+## ▶️ Jugar en local
+
+Necesitas [Node.js](https://nodejs.org) (18 o superior). Desde la carpeta del proyecto:
 
 ```bash
-python3 -m http.server 8080
+node control-server.js
 ```
 
-Luego abre `http://localhost:8080` en el navegador. Para jugar en la TV, conecta el PC por HDMI y pon el navegador en pantalla completa (F11).
+Abre `http://localhost:8000` en el navegador. Para el control por celular, el PC y el celular deben estar en la **misma red WiFi** y escaneas el QR que aparece en pantalla.
 
-## Controles
+> Solo para jugar con teclado también vale un servidor estático cualquiera (`python3 -m http.server 8080`), pero el control por celular necesita `control-server.js` (hace de puente WebSocket).
 
-- **Flechas** o **W A S D**: acelerar / frenar / girar
-- **Enter**: confirmar / avanzar de pantalla
-- **Esc**: volver a la pantalla anterior
+## 🌐 Publicar gratis en internet
 
-## Flujo actual
+El proyecto está listo para desplegarse en **[Render](https://render.com)** (plan gratis), que corre el servidor Node y los WebSockets del control por celular:
 
-1. Portada "Carlos Mario 64" — Enter para continuar
-2. Selección de modo (1 Jugador / 2 Jugadores — próximamente)
-3. Selección de personaje (8 personajes)
-4. Mundo 1: Circuito Carlos Mario — carrera de 3 vueltas con césped que frena y muros
+1. Entra a [render.com](https://render.com) y regístrate con tu cuenta de GitHub.
+2. **New → Blueprint**, elige este repositorio. Render lee `render.yaml` y crea el servicio solo.
+3. En unos minutos tendrás una URL pública (ej. `https://carlos-mario-64.onrender.com`) que sirve el juego **y** el control por celular por internet.
 
-## Estructura
+> El plan gratis de Render "duerme" el servidor tras 15 min sin uso; la primera carga después puede tardar ~1 min en despertar.
+
+## 🎛️ Controles
+
+| Acción | Teclado J1 | Teclado J2 | Celular / Táctil |
+|---|---|---|---|
+| Acelerar | ↑ | `W` | A |
+| Frenar | ↓ | `S` | ▼ |
+| Girar | ← → | `A` `D` | ◀ ▶ |
+| Derrape / poder | Espacio | `F` | B |
+| Confirmar (menús) | Enter | `F` | A |
+| Volver (menús) | Esc | `G` | B |
+
+## 🗺️ Estructura
 
 ```
 index.html          pantallas del juego
-style.css           estilos de todas las pantallas
-js/data.js          datos de los personajes jugables
-js/track.js         definición matemática de la pista (Mundo 1)
+style.css           estilos
+control-server.js   servidor Node: sirve el juego + puente WebSocket del control
+js/data.js          datos de los personajes
+js/track.js         definición de las pistas
 js/race.js          motor de la carrera (física, cámara, render en canvas)
-js/main.js          máquina de estados y navegación por teclado
-assets/characters/  fotos de personajes recortadas a cuadrado
-assets/ui/          arte de portada
-personajes/         fuentes originales de las fotos (sin procesar)
+js/main.js          máquina de estados y navegación
+js/remote.js        control por celular (lado del juego)
+js/touch.js         controles táctiles para jugar en el celular
+control.html        página del mando (se abre en el celular)
+assets/             arte de personajes y UI
+sonidos/            música y efectos
 ```
 
-## Próximos pasos
+## 🤝 Contribuir
 
-- Modo 2 jugadores (pantalla dividida)
-- Más mundos/pistas
-- Items (caparazones, bananas, etc.)
-- Oponentes controlados por IA
+Los *pull requests* son bienvenidos. Ideas abiertas: más mundos/pistas, nuevos ítems, oponentes con mejor IA, afinar la jugabilidad táctil.
+
+## 📄 Licencia
+
+[MIT](LICENSE) © Jorge Leitón Arias
