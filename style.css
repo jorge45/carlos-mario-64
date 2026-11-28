@@ -763,3 +763,37 @@ html, body {
   letter-spacing: 1px;
 }
 .champ-standings { min-width: 36vw; }
+
+/* =========================================================================
+   RESPONSIVE — celular / pantallas pequeñas
+   Solo afecta a pantallas angostas (celular). El diseño de PC no cambia.
+   Con los textos en vw puros quedaban diminutos en el teléfono; aquí se
+   fijan tamaños legibles y las rejillas se reacomodan para que todo quepa.
+   ========================================================================= */
+@media (max-width: 760px) {
+  .retro-title { font-size: 22px; padding: 8px 18px; letter-spacing: 2px; }
+  .hint { font-size: 13px; padding: 0 10px; text-align: center; }
+
+  /* MODE SELECT: las dos cajas en columna para que quepan en vertical */
+  .mode-grid { flex-wrap: wrap; justify-content: center; gap: 18px; }
+  .mode-box { width: 40vw; height: 40vw; max-width: 200px; max-height: 200px; }
+  .mode-icon { font-size: 36px; }
+
+  /* CHARACTER SELECT: rejilla más ancha y legible */
+  .char-grid { width: 92%; gap: 8px; }
+  .char-name { font-size: 11px; }
+
+  /* MAP SELECT: copas y miniaturas más grandes al tacto */
+  .cup-row { flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .cup-box { width: 28vw; max-width: 150px; }
+  .cup-icon { font-size: 28px; }
+  .map-thumb img { width: 60vw; max-width: 340px; }
+  .mapselect-body { justify-content: center; }
+
+  .selected-name, .champ-name { font-size: 20px; }
+}
+
+/* En orientación vertical, deja sitio abajo para los botones táctiles */
+@media (orientation: portrait) and (pointer: coarse) {
+  .hint { margin-bottom: 20vh; }
+}

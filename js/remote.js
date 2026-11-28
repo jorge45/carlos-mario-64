@@ -307,7 +307,23 @@
     );
   }
 
+  // ¿Es un celular/tablet (pantalla táctil, sin ratón)? En ese caso NO se juega
+  // con un mando externo: se juega directo aquí con los controles táctiles
+  // (touch.js), así que no mostramos el QR ni abrimos el relay.
+  function isPhoneLike() {
+    if (!window.matchMedia) {
+      return "ontouchstart" in window && !("onmousemove" in window);
+    }
+    return (
+      window.matchMedia("(pointer: coarse)").matches &&
+      !window.matchMedia("(pointer: fine)").matches
+    );
+  }
+
   function init() {
+    // En celular/tablet se juega directo con los dedos: sin QR ni relay.
+    if (isPhoneLike()) return;
+
     injectStyles();
     const publicControl = location.origin.replace(/\/$/, "") + "/control";
     if (isLocalHost()) {
