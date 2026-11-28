@@ -294,16 +294,32 @@
   // =========================================================================
   //  Arranque
   // =========================================================================
+  // ¿El juego corre en tu PC local (localhost o IP de la WiFi) o en un host
+  // público (p.ej. Render)? En local usamos /whoami para sacar la IP de la red
+  // y que el celular en la misma WiFi la alcance; en público el celular debe ir
+  // a la MISMA URL pública, así que usamos el host actual directamente.
+  function isLocalHost() {
+    const h = location.hostname;
+    return (
+      h === "localhost" || h === "127.0.0.1" || h === "" ||
+      /^192\.168\./.test(h) || /^10\./.test(h) ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(h)
+    );
+  }
+
   function init() {
     injectStyles();
-    // Pregunta al servidor su dirección de red para pintar el QR.
-    fetch("/whoami")
-      .then((r) => r.json())
-      .then((info) => buildPanel(info.control))
-      .catch(() => {
-        // Si no hay /whoami (p.ej. se sirvió con otro servidor), usa el host actual.
-        buildPanel(location.origin.replace(/\/$/, "") + "/control");
-      });
+    const publicControl = location.origin.replace(/\/$/, "") + "/control";
+    if (isLocalHost()) {
+      // Pregunta al servidor la IP de red local para pintar el QR.
+      fetch("/whoami")
+        .then((r) => r.json())
+        .then((info) => buildPanel(info.control))
+        .catch(() => buildPanel(publicControl));
+    } else {
+      // Host público (Render, etc.): el QR apunta a esta misma URL pública.
+      buildPanel(publicControl);
+    }
     connect();
   }
 
