@@ -269,6 +269,9 @@
     //  Cliente del control: envía pulsaciones al PC por WebSocket.
     // =========================================================================
     const WS_URL = (location.protocol === "https:" ? "wss://" : "ws://") + location.host;
+    // Sala a la que pertenece este control (viene en el QR: /control?room=XXXX).
+    // Así este celular solo controla el PC que mostró ESE QR.
+    const ROOM = new URLSearchParams(location.search).get("room") || "default";
     const led = document.getElementById("status-led");
     const connText = document.getElementById("conn-text");
     const overlay = document.getElementById("overlay");
@@ -294,7 +297,7 @@
 
       ws.onopen = () => {
         connected = true;
-        ws.send(JSON.stringify({ t: "hello", role: "pad" }));
+        ws.send(JSON.stringify({ t: "hello", role: "pad", room: ROOM }));
         // Re-sincroniza cualquier botón que siguiera presionado.
         pressed.forEach((b) => ws.send(JSON.stringify({ t: "btn", b, p: true })));
         setStatus();

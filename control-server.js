@@ -146,23 +146,26 @@ function sendTo(client, obj) {
   } catch (_) {}
 }
 
-function broadcast(role, obj, except) {
+// Reenvía SOLO a los clientes de la misma sala (room). Así dos PCs distintos
+// que abran el juego a la vez (p.ej. en Render) no se pisan: cada uno tiene su
+// propia sala y sus celulares solo controlan SU juego.
+function broadcast(role, room, obj, except) {
   for (const c of clients) {
-    if (c.role === role && c !== except) sendTo(c, obj);
+    if (c.role === role && c.room === room && c !== except) sendTo(c, obj);
   }
 }
 
-function countRole(role) {
+function countRole(role, room) {
   let n = 0;
-  for (const c of clients) if (c.role === role) n++;
+  for (const c of clients) if (c.role === role && c.room === room) n++;
   return n;
 }
 
-// Asigna un "slot" de jugador (1 o 2) al celular que se conecta: el primer
-// celular libre es J1, el segundo J2. Un 3er celular comparte J1.
-function assignSlot() {
+// Asigna un "slot" de jugador (1 o 2) al celular que se conecta DENTRO de su
+// sala: el primer celular libre es J1, el segundo J2. Un 3er celular comparte J1.
+function assignSlot(room) {
   const used = new Set();
-  for (const c of clients) if (c.role === "pad" && c.slot) used.add(c.slot);
+  for (const c of clients) if (c.role === "pad" && c.room === room && c.slot) used.add(c.slot);
   if (!used.has(1)) return 1;
   if (!used.has(2)) return 2;
   return 1;
@@ -237,11 +240,11 @@ server.on("upgrade", (req, socket) => {
   const cleanup = () => {
     if (!clients.has(client)) return;
     clients.delete(client);
-    // Avisa a la otra parte que alguien se fue.
+    // Avisa a la otra parte (de la MISMA sala) que alguien se fue.
     if (client.role === "pad") {
-      broadcast("game", { t: "presence", role: "pad", count: countRole("pad") });
+      broadcast("game", client.room, { t: "presence", role: "pad", count: countRole("pad", client.room) });
     } else if (client.role === "game") {
-      broadcast("pad", { t: "presence", role: "game", count: countRole("game") });
+      broadcast("pad", client.room, { t: "presence", role: "game", count: countRole("game", client.room) });
     }
   };
   socket.on("close", cleanup);
@@ -259,23 +262,29 @@ function handleMessage(client, raw) {
 
   if (msg.t === "hello") {
     client.role = msg.role === "game" ? "game" : "pad";
+    // Sala: la manda el juego (QR) y el celular (desde el parámetro ?room=).
+    // Sin sala válida van todos a "default" (compatibilidad hacia atrás).
+    client.room =
+      typeof msg.room === "string" && msg.room.trim()
+        ? msg.room.trim().slice(0, 32)
+        : "default";
     if (client.role === "pad") {
-      client.slot = assignSlot();        // 1 = J1, 2 = J2
+      client.slot = assignSlot(client.room);   // 1 = J1, 2 = J2 (por sala)
       sendTo(client, { t: "slot", slot: client.slot }); // el celular sabe qué jugador es
     }
-    // Confirma al recién llegado cuántos del otro lado hay conectados.
+    // Confirma al recién llegado cuántos del otro lado hay en SU sala.
     const otherRole = client.role === "pad" ? "game" : "pad";
-    sendTo(client, { t: "presence", role: otherRole, count: countRole(otherRole) });
-    // Y avisa al otro lado que apareció.
-    broadcast(otherRole, { t: "presence", role: client.role, count: countRole(client.role) });
+    sendTo(client, { t: "presence", role: otherRole, count: countRole(otherRole, client.room) });
+    // Y avisa al otro lado (misma sala) que apareció.
+    broadcast(otherRole, client.room, { t: "presence", role: client.role, count: countRole(client.role, client.room) });
     return;
   }
 
   if (msg.t === "btn") {
-    // El celular manda pulsaciones -> se reenvían a todos los juegos, con el
-    // slot del celular para que el juego sepa a qué jugador controla.
+    // El celular manda pulsaciones -> se reenvían solo a los juegos de SU sala,
+    // con el slot del celular para que el juego sepa a qué jugador controla.
     if (client.role !== "game") {
-      broadcast("game", { t: "btn", b: msg.b, p: msg.p, slot: client.slot || 1 });
+      broadcast("game", client.room, { t: "btn", b: msg.b, p: msg.p, slot: client.slot || 1 });
     }
     return;
   }

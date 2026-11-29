@@ -132,11 +132,29 @@
   let ws = null;
   let padConnected = false;
 
+  // ---- Sala propia de ESTE juego ----
+  // Un código corto único por pestaña del PC. El celular entra a la MISMA sala
+  // escaneando el QR (que la lleva en ?room=). Así, si otra persona abre el
+  // juego en otro PC, su celular NO controla el tuyo ni ves lo que ella juega.
+  const ROOM = (function () {
+    try {
+      let r = sessionStorage.getItem("cm64room");
+      if (!r) {
+        r = Math.random().toString(36).slice(2, 7).toUpperCase();
+        sessionStorage.setItem("cm64room", r);
+      }
+      return r;
+    } catch (_) {
+      if (!window.__cm64room) window.__cm64room = Math.random().toString(36).slice(2, 7).toUpperCase();
+      return window.__cm64room;
+    }
+  })();
+
   function connect() {
     try { ws = new WebSocket(WS_URL); } catch (e) { setTimeout(connect, 1200); return; }
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "hello", role: "game" }));
+      ws.send(JSON.stringify({ t: "hello", role: "game", room: ROOM }));
     };
 
     ws.onmessage = (ev) => {
@@ -325,12 +343,13 @@
     if (isPhoneLike()) return;
 
     injectStyles();
-    const publicControl = location.origin.replace(/\/$/, "") + "/control";
+    const roomQ = "?room=" + encodeURIComponent(ROOM);
+    const publicControl = location.origin.replace(/\/$/, "") + "/control" + roomQ;
     if (isLocalHost()) {
       // Pregunta al servidor la IP de red local para pintar el QR.
       fetch("/whoami")
         .then((r) => r.json())
-        .then((info) => buildPanel(info.control))
+        .then((info) => buildPanel(info.control + roomQ))
         .catch(() => buildPanel(publicControl));
     } else {
       // Host público (Render, etc.): el QR apunta a esta misma URL pública.

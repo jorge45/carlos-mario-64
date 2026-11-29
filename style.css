@@ -1,19 +1,38 @@
 * { box-sizing: border-box; }
-html, body {
+html {
+  height: 100%;
+  overflow: hidden;
+}
+body {
   margin: 0;
   padding: 0;
+  /* Bloquea la página al viewport: en iOS/iPad esto impide el scroll y el
+     "rebote" que dejaban la franja recortada ("mocha") y permitían arrastrar. */
+  position: fixed;
+  inset: 0;
   width: 100%;
   height: 100%;
   background: #000;
   font-family: 'Courier New', 'Consolas', monospace;
   overflow: hidden;
   color: #fff;
+  /* touch-action:none + overscroll-behavior:none = nada de zoom por pellizco,
+     doble-tap ni arrastre de la página. Safari ignora user-scalable=no, así
+     que ESTE es el que de verdad quita el zoom en iPhone/iPad. */
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
 }
 
 #app {
   position: relative;
   width: 100vw;
+  /* 100dvh = altura REAL visible del celular (descuenta la barra del
+     navegador), así no queda la franja recortada "mocha". 100vh de respaldo
+     para navegadores viejos. */
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
 }
 
 .screen {
@@ -24,8 +43,12 @@ html, body {
   align-items: center;
   justify-content: center;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;   /* los menús se desplazan en vertical, sin zoom */
   padding: 16px 0;
 }
+/* Durante la carrera no hay que desplazar nada: bloquea todo gesto. */
+#screen-race { touch-action: none; overflow: hidden; }
 .screen.active { display: flex; }
 
 /* ---------- TITLE ---------- */

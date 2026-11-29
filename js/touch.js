@@ -19,6 +19,24 @@
     (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
   if (!isTouch) return;
 
+  // ---- Bloquear el ZOOM del celular (Safari iOS ignora user-scalable=no) ----
+  // Pellizco con dos dedos:
+  document.addEventListener("touchmove", (e) => {
+    if (e.touches.length > 1) e.preventDefault();
+  }, { passive: false });
+  // Gestos de zoom de Safari:
+  ["gesturestart", "gesturechange", "gestureend"].forEach((ev) =>
+    document.addEventListener(ev, (e) => e.preventDefault(), { passive: false })
+  );
+  // Doble toque rápido (al machacar los botones) para hacer zoom:
+  let lastTouchEnd = 0;
+  document.addEventListener("touchend", (e) => {
+    const now = Date.now();
+    if (now - lastTouchEnd < 350) e.preventDefault();
+    lastTouchEnd = now;
+  }, { passive: false });
+  document.addEventListener("dblclick", (e) => e.preventDefault(), { passive: false });
+
   // ---- ¿Estamos corriendo una carrera (no en menú ni en resultados)? ----
   function isRacing() {
     return (
