@@ -486,6 +486,8 @@ function unlockAllAudio() {
   [rayoSound, rempalagoSound, startSound, bgMusic].forEach(primeAudioEl);
   // Voces de los personajes (se crean más abajo; ya existen cuando esto corre).
   if (typeof charVoices !== "undefined") Object.values(charVoices).forEach(primeAudioEl);
+  // Y decodifica las voces como buffers de WebAudio para que siempre suenen.
+  if (typeof loadAllVoices === "function") loadAllVoices();
   audioUnlocked = true;
 }
 window.unlockAllAudio = unlockAllAudio;
@@ -513,13 +515,52 @@ CHARACTERS.forEach((c) => {
   a.volume = 0.9;
   charVoices[c.id] = a;
 });
-let currentVoice = null;
+
+// Voces también por WebAudio: los <audio> HTML a veces no sonaban (no habían
+// cargado o iOS limita los simultáneos). Con buffers decodificados y el
+// AudioContext ya desbloqueado, SIEMPRE se oyen. El <audio> queda de respaldo.
+const voiceBuffers = {};     // id -> AudioBuffer ya decodificado
+const voiceLoading = {};     // id -> true mientras descarga
+function loadVoice(id) {
+  if (!sfxCtx || voiceBuffers[id] || voiceLoading[id]) return;
+  voiceLoading[id] = true;
+  fetch(`sonidos/voces/${id}.mp3`)
+    .then((r) => r.arrayBuffer())
+    .then((ab) => sfxCtx.decodeAudioData(
+      ab,
+      (b) => { voiceBuffers[id] = b; voiceLoading[id] = false; },
+      () => { voiceLoading[id] = false; }
+    ))
+    .catch(() => { voiceLoading[id] = false; });
+}
+function loadAllVoices() {
+  if (!sfxCtx || typeof CHARACTERS === "undefined") return;
+  CHARACTERS.forEach((c) => loadVoice(c.id));
+}
+
+let currentVoice = null;      // <audio> HTML en curso (respaldo)
+let currentVoiceSrc = null;   // nodo WebAudio en curso
 function stopCharVoice() {
+  if (currentVoiceSrc) { try { currentVoiceSrc.stop(); } catch (_) {} currentVoiceSrc = null; }
   if (currentVoice) { currentVoice.pause(); currentVoice.currentTime = 0; currentVoice = null; }
 }
 function playCharVoice(id) {
   stopCharVoice();
-  const a = charVoices[id];
+  const ctx = ensureSfx();
+  const buf = voiceBuffers[id];
+  if (ctx && buf) {                         // camino fiable: WebAudio
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const g = ctx.createGain();
+    g.gain.value = 0.9;
+    src.connect(g).connect(ctx.destination);
+    src.onended = () => { if (currentVoiceSrc === src) currentVoiceSrc = null; };
+    src.start();
+    currentVoiceSrc = src;
+    return;
+  }
+  loadVoice(id);                            // deja el buffer listo para la próxima
+  const a = charVoices[id];                 // respaldo: <audio> HTML
   if (!a) return;
   a.currentTime = 0;
   a.play().catch(() => {});
