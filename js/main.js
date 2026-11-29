@@ -101,6 +101,7 @@ const WORLD_MUSIC = [
 ];
 const bgMusic = new Audio(WORLD_MUSIC[0]);
 bgMusic.loop = true;
+bgMusic.preload = "auto";
 bgMusic.volume = 0.5;
 let musicStarted = false;
 let userPausedMusic = false; // true si el jugador la pausó a propósito
@@ -157,9 +158,50 @@ function ensureSfx() {
       .then((ab) => sfxCtx.decodeAudioData(ab, (b) => { bumpBuffer = b; }))
       .catch(() => {});
     loadCrashBuffers();   // carga los clips de choque A/B una sola vez
+    loadOneShots();       // carga rayo / rempálago / inicio como buffers
   }
   if (sfxCtx.state === "suspended") sfxCtx.resume();
   return sfxCtx;
+}
+
+// ---------- CLIPS DE EVENTO POR WEBAUDIO (rayo, rempálago, inicio) ----------
+// Antes eran <audio> HTML de UNA instancia: a veces no sonaban (no habían
+// cargado, no se pueden solapar, o iOS limita los <audio> simultáneos).
+// Cargándolos en buffers y reproduciéndolos por el AudioContext ya desbloqueado
+// SIEMPRE suenan y pueden solaparse sin cortarse.
+const sfxOneShots = {
+  rayo:      { url: "sonidos/rayo.mp3",      vol: 0.9,  buffer: null, loading: false },
+  rempalago: { url: "sonidos/rempalago.mp3", vol: 1.0,  buffer: null, loading: false },
+  inicio:    { url: "sonidos/inicio.mp3",    vol: 0.95, buffer: null, loading: false },
+};
+function loadOneShots() {
+  if (!sfxCtx) return;
+  Object.values(sfxOneShots).forEach((s) => {
+    if (s.buffer || s.loading) return;
+    s.loading = true;
+    fetch(s.url)
+      .then((r) => r.arrayBuffer())
+      .then((ab) => sfxCtx.decodeAudioData(
+        ab,
+        (b) => { s.buffer = b; s.loading = false; },
+        () => { s.loading = false; }
+      ))
+      .catch(() => { s.loading = false; });
+  });
+}
+// Reproduce el clip por WebAudio si ya está decodificado. Devuelve true si sonó.
+function playOneShot(name) {
+  const s = sfxOneShots[name];
+  if (!s) return false;
+  const ctx = ensureSfx();
+  if (!ctx || !s.buffer) return false;
+  const src = ctx.createBufferSource();
+  src.buffer = s.buffer;
+  const g = ctx.createGain();
+  g.gain.value = s.vol;
+  src.connect(g).connect(ctx.destination);
+  src.start();
+  return true;
 }
 
 function playBump() {
@@ -324,24 +366,30 @@ window.playFire = playFire;
 
 // Trueno / rayo: clip real de relámpago (YouTube seg 1-3)
 const rayoSound = new Audio("sonidos/rayo.mp3");
+rayoSound.preload = "auto";
 rayoSound.volume = 0.9;
 function playThunder() {
+  if (playOneShot("rayo")) return;   // WebAudio (fiable) si ya está cargado
   try { rayoSound.currentTime = 0; rayoSound.play().catch(() => {}); } catch (e) {}
 }
 window.playThunder = playThunder;
 
 // REMPÁLAGO: audio extra que suena junto al trueno (YouTube short, desde seg 3)
 const rempalagoSound = new Audio("sonidos/rempalago.mp3");
+rempalagoSound.preload = "auto";
 rempalagoSound.volume = 1.0;
 function playRempalago() {
+  if (playOneShot("rempalago")) return;
   try { rempalagoSound.currentTime = 0; rempalagoSound.play().catch(() => {}); } catch (e) {}
 }
 window.playRempalago = playRempalago;
 
 // Sonido de arranque de carrera (YouTube seg 5-8)
 const startSound = new Audio("sonidos/inicio.mp3");
+startSound.preload = "auto";
 startSound.volume = 0.95;
 function playRaceStart() {
+  if (playOneShot("inicio")) return;
   try { startSound.currentTime = 0; startSound.play().catch(() => {}); } catch (e) {}
 }
 window.playRaceStart = playRaceStart;
@@ -447,6 +495,15 @@ window.unlockAllAudio = unlockAllAudio;
 // sintéticas del control del celular no cuentan para el navegador.
 window.addEventListener("pointerdown", (e) => { ensureSfx(); if (e.isTrusted) unlockAllAudio(); });
 window.addEventListener("keydown", (e) => { ensureSfx(); if (e.isTrusted) unlockAllAudio(); });
+
+// Al volver a la app (celular desbloqueado, cambio de pestaña), el navegador
+// suele dejar el AudioContext "suspendido": reanúdalo para que los sonidos
+// vuelvan a oírse sin tener que recargar.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && sfxCtx && sfxCtx.state === "suspended") {
+    sfxCtx.resume().catch(() => {});
+  }
+});
 
 // ---------- VOCES DE PERSONAJE (al seleccionar en la pantalla de personajes) ----------
 const charVoices = {};
