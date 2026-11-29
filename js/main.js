@@ -22,6 +22,17 @@ let selectingPlayer = 0;            // a quién le toca elegir (0 = J1, 1 = J2)
 let playerPicks = [null, null];     // índice de personaje elegido por cada jugador
 let currentRace = null;
 
+// ---------- ANALÍTICA (Google Tag Manager / dataLayer) ----------
+// Empuja un evento al dataLayer para medir cómo se juega (no solo visitas).
+// En GTM se crean triggers de "evento personalizado" con estos nombres.
+function track(event, params) {
+  try {
+    window.dataLayer = window.dataLayer || [];
+    window.dataLayer.push(Object.assign({ event: "cm64_" + event }, params || {}));
+  } catch (_) {}
+}
+window.track = track;
+
 // ¿este id de personaje es de un jugador humano? (1 o 2 jugadores)
 function isHuman(id) {
   if (numPlayers > 1 && selectedCharacters.length) {
@@ -65,6 +76,19 @@ function recordRaceResult(order) {
   });
   gp.lastOrder = order;
   gp.recorded = true;
+
+  // Puesto del/los jugador(es) humano(s) en esta carrera
+  const human = order
+    .map((e, i) => ({ id: e.id, place: i + 1 }))
+    .filter((e) => isHuman(e.id));
+  const w = WORLDS[gp.worldIndex] || {};
+  track("race_finish", {
+    race_number: gp.mapPos + 1,
+    world: w.name || null,
+    players: numPlayers,
+    player1_place: human[0] ? human[0].place : null,
+    player2_place: human[1] ? human[1].place : null,
+  });
 }
 
 // Orden de parrilla para la próxima carrera (ids de delante hacia atrás).
@@ -660,6 +684,13 @@ function confirmCharacter() {
 
   // Listo: finaliza la selección
   selectedCharacter = selectedCharacters[0];
+  const chosen = selectedCharacters.slice(0, numPlayers).filter(Boolean);
+  track("character_select", {
+    players: numPlayers,
+    character_1: chosen[0] ? chosen[0].name : null,
+    character_2: chosen[1] ? chosen[1].name : null,
+    characters: chosen.map((c) => c.name).join(", "),
+  });
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
   cupIndex = 0;
   showScreen("mapselect");
@@ -757,6 +788,12 @@ function drawMapPreview(cv, worldIndex) {
 function confirmCup() {
   const cup = CUPS[cupIndex];
   if (!cup || cup.locked || !cup.maps) return;
+  track("grand_prix_start", {
+    cup: cup.name,
+    races: cup.maps.length,
+    players: numPlayers,
+    character: selectedCharacter ? selectedCharacter.name : null,
+  });
   startGrandPrix(cup.maps);   // corre la copa (sus mapas en orden)
   showWorldIntro();
 }
@@ -776,6 +813,14 @@ function showWorldIntro() {
 function startRace() {
   setWorld(gp.worldIndex);    // fija el mundo activo antes de construir la pista
   gp.recorded = false;
+  const w = WORLDS[gp.worldIndex] || {};
+  track("race_start", {
+    race_number: gp.mapPos + 1,
+    total_races: gp.mapList.length,
+    world: w.name || null,
+    world_subtitle: w.subtitle || null,
+    players: numPlayers,
+  });
   showScreen("race");
   const canvas = document.getElementById("race-canvas");
   if (currentRace) currentRace.stop();
@@ -820,6 +865,14 @@ function showStandings() {
 function showChampion() {
   const ranking = gpRanking();
   const champ = ranking[0];
+  const humanRank = ranking.findIndex((e) => isHuman(e.character.id));
+  track("grand_prix_finish", {
+    champion: champ.character.name,
+    champion_points: champ.points,
+    players: numPlayers,
+    player_won: humanRank === 0,
+    player_rank: humanRank >= 0 ? humanRank + 1 : null,
+  });
   document.getElementById("champ-face").style.backgroundImage = `url(${champ.character.photo})`;
   document.getElementById("champ-name").textContent = champ.character.name;
   document.getElementById("champ-points").textContent = `${champ.points} puntos`;
@@ -881,6 +934,7 @@ window.addEventListener("keydown", (e) => {
       if (act === "right") { modeIndex = 1; renderModeSelect(); }
       if (act === "ok") {
         numPlayers = modeIndex === 1 ? 2 : 1;
+        track("mode_select", { players: numPlayers });
         startCharSelect();
       }
       if (act === "back") showScreen("title");
@@ -949,3 +1003,8 @@ window.addEventListener("keydown", (e) => {
 renderModeSelect();
 renderCharSelect();
 showScreen("title");
+
+// Analítica: el juego cargó. Distingue si se abre en celular/tablet o PC.
+const isTouchDevice =
+  "ontouchstart" in window || (navigator.maxTouchPoints && navigator.maxTouchPoints > 0);
+track("game_loaded", { device: isTouchDevice ? "touch" : "desktop" });
