@@ -1825,8 +1825,8 @@ class Race {
     // Texturas de los poderes (iconos estilo Mario Kart con fondo recortado)
     const loader = new THREE.TextureLoader();
     this.powerTex = {};
-    ["verde", "rojo", "azul", "fuego", "platano", "turbo", "estrella", "rayo", "blooper"].forEach((id) => {
-      const t = loader.load(`assets/ui/powers/${id}.png?v=12`);
+    ["verde", "rojo", "azul", "fuego", "arepa", "platano", "turbo", "estrella", "rayo", "blooper"].forEach((id) => {
+      const t = loader.load(`assets/ui/powers/${id}.png?v=14`);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = this.maxAniso;
       this.powerTex[id] = t;
@@ -1967,7 +1967,7 @@ class Race {
     if (P.heldPower) {
       h.box.classList.remove("empty");
       h.box.classList.add("ready");
-      h.img.src = `assets/ui/powers/${P.heldPower.id}.png?v=12`;
+      h.img.src = `assets/ui/powers/${P.heldPower.id}.png?v=14`;
       h.name.textContent = P.heldPower.name;
     } else {
       h.box.classList.add("empty");
@@ -2067,7 +2067,7 @@ class Race {
   _launchShellFrom(kind, owner, target, latOffset = 0) {
     const isFire = kind === "fuego";
     // "Triple arepa de huevo": se lanzan tres arepas (cada proyectil usa la arepa individual).
-    const texId = kind === "fuego" ? "rojo" : kind;
+    const texId = kind === "fuego" ? "arepa" : kind;
     const mat = new THREE.SpriteMaterial({ map: this.powerTex[texId], transparent: true, depthWrite: false });
     const mesh = new THREE.Sprite(mat);
     mesh.scale.set(2.4, 2.4, 1);

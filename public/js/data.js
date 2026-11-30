@@ -12,13 +12,13 @@ const CHARACTERS = [
 
 // Poderes que entrega la caja mágica (Aguardiente Amarillo)
 // NOTA: los ids verde/rojo/azul se conservan por compatibilidad del motor,
-// pero ahora son comida colombiana: chontaduro, arepa de huevo y lulo.
+// pero ahora son comida colombiana: empanada, pandebono y buñuelo.
 const POWERS = [
   { id: "platano",  name: "PLÁTANO",          emoji: "🍌", color: "#f4d03f" },
-  { id: "verde",    name: "CHONTADURO",       emoji: "🟠", color: "#e8720e" },
-  { id: "rojo",     name: "AREPA DE HUEVO",   emoji: "🍳", color: "#e0a62a" },
-  { id: "azul",     name: "LULO",             emoji: "🟢", color: "#e59412" },
-  { id: "turbo",    name: "BOCADILLO",        emoji: "🍬", color: "#8bc34a" },
+  { id: "verde",    name: "EMPANADA",         emoji: "🥟", color: "#e8720e" },
+  { id: "rojo",     name: "PANDEBONO",        emoji: "🥯", color: "#e0a62a" },
+  { id: "azul",     name: "BUÑUELO",          emoji: "🟤", color: "#e59412" },
+  { id: "turbo",    name: "VIVE 100",         emoji: "⚡", color: "#2e7d32" },
   { id: "estrella", name: "CHONTADURO DORADO", emoji: "✨", color: "#ffd21a" },
   { id: "rayo",     name: "REMPÁLAGO",         emoji: "⚡", color: "#f1c40f" },
   { id: "blooper",  name: "BANDEJA PAISA",     emoji: "🍲", color: "#6f4e37" },
