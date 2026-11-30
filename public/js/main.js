@@ -414,7 +414,7 @@ function playRempalago() {
 window.playRempalago = playRempalago;
 
 // Retén de la patria: el audio del policía que te "retiene" unos segundos.
-const retenSound = new Audio("sonidos/reten.mp3");
+const retenSound = new Audio("sonidos/reten.mp3?v=42");
 retenSound.preload = "auto";
 retenSound.volume = 1.0;
 function playReten() {

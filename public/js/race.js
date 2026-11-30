@@ -2314,14 +2314,15 @@ class Race {
 
   // ---------------- Retén de la patria ----------------
   // Empieza el retén: congela al jugador, guarda la cámara, enseña el overlay
-  // con la policía y lanza el audio (solo P1 dispara el sonido, para no solapar).
+  // con la policía y lanza el audio. Solo players son humanos (los bots son
+  // rivals), así que cualquier jugador que caiga oye la voz (P1 y P2).
   _startReten(P) {
-    P.reten = { t: 0, dur: 5.7 };
+    P.reten = { t: 0, dur: 3.2 };
     P.speed = 0;
     P.boost = 0; P.star = 0;
     if (P.hud && P.hud.reten) P.hud.reten.classList.add("show");
     this._setMessage("¡RETÉN DE LA PATRIA!", P);
-    if (P.index === 0 && window.playReten) window.playReten();
+    if (window.playReten) window.playReten();
   }
 
   _endReten(P) {
@@ -2329,7 +2330,8 @@ class Race {
     P.retenCd = 4.0;   // no vuelve a caer en el mismo retén al arrancar
     if (P.hud && P.hud.reten) P.hud.reten.classList.remove("show");
     this._setMessage("", P);
-    if (P.index === 0 && window.stopReten) window.stopReten();
+    // El audio ya es corto (~2.3s) y suele terminar solo; no lo cortamos al
+    // salir para no silenciar al otro jugador si él sigue retenido.
   }
 
   // Cámara durante el retén: zoom lento hacia el personaje, de frente.
