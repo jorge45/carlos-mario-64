@@ -1,0 +1,29 @@
+{
+  // Config de despliegue en Cloudflare Workers (gratis, tráfico ilimitado).
+  //   npx wrangler deploy
+  "name": "carlos-mario-64",
+  "main": "worker.js",
+  "compatibility_date": "2025-11-01",
+
+  // Sirve el juego como sitio estático. Solo se sube la carpeta public/
+  // (el juego); el servidor Node, node_modules y las imágenes sueltas quedan
+  // fuera porque están en la raíz, no en public/.
+  "assets": {
+    "directory": "public",
+    "binding": "ASSETS"
+  },
+
+  // El relay del control vive en un Durable Object (uno por sala).
+  "durable_objects": {
+    "bindings": [
+      { "name": "RELAY", "class_name": "RelayRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["RelayRoom"] }
+  ],
+
+  "observability": {
+    "enabled": true
+  }
+}

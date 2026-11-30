@@ -293,7 +293,7 @@
     }
 
     function connect() {
-      try { ws = new WebSocket(WS_URL); } catch (e) { scheduleReconnect(); return; }
+      try { ws = new WebSocket(WS_URL + "/ws?room=" + encodeURIComponent(ROOM)); } catch (e) { scheduleReconnect(); return; }
 
       ws.onopen = () => {
         connected = true;

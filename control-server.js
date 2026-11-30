@@ -17,7 +17,8 @@ const path = require("path");
 const crypto = require("crypto");
 const os = require("os");
 
-const ROOT = __dirname;
+// Los archivos del juego viven en public/ (misma carpeta que sube Cloudflare).
+const ROOT = path.join(__dirname, "public");
 // Puerto por argumento (node control-server.js 8001) o variable PORT; si no, 8000.
 const DEFAULT_PORT = parseInt(process.argv[2] || process.env.PORT || "8000", 10);
 

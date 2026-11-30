@@ -151,7 +151,7 @@
   })();
 
   function connect() {
-    try { ws = new WebSocket(WS_URL); } catch (e) { setTimeout(connect, 1200); return; }
+    try { ws = new WebSocket(WS_URL + "/ws?room=" + encodeURIComponent(ROOM)); } catch (e) { setTimeout(connect, 1200); return; }
 
     ws.onopen = () => {
       ws.send(JSON.stringify({ t: "hello", role: "game", room: ROOM }));
