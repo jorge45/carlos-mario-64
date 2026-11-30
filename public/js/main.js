@@ -891,15 +891,29 @@ function showChampion() {
     player_won: humanRank === 0,
     player_rank: humanRank >= 0 ? humanRank + 1 : null,
   });
-  document.getElementById("champ-face").style.backgroundImage = `url(${champ.character.photo})`;
   document.getElementById("champ-name").textContent = champ.character.name;
   document.getElementById("champ-points").textContent = `${champ.points} puntos`;
+
+  // Podio top 3 (slots 1, 2 y 3)
+  for (let pos = 1; pos <= 3; pos++) {
+    const slot = document.querySelector(`.podium-slot.slot-${pos}`);
+    if (!slot) continue;
+    const e = ranking[pos - 1];
+    if (!e) { slot.style.visibility = "hidden"; continue; }
+    slot.style.visibility = "visible";
+    slot.querySelector(".podium-face").style.backgroundImage = `url(${e.character.photo})`;
+    slot.querySelector(".podium-name").textContent = e.character.name;
+    slot.classList.toggle("me", isHuman(e.character.id));
+  }
+
+  // La lista de abajo muestra del 4º en adelante (el top 3 ya está en el podio)
   const listEl = document.getElementById("champ-list");
   listEl.innerHTML = "";
-  ranking.forEach((e, i) => {
+  ranking.slice(3).forEach((e, idx) => {
+    const i = idx + 3;
     const me = isHuman(e.character.id);
     const row = document.createElement("div");
-    row.className = "standings-row" + (me ? " me" : "") + (i === 0 ? " winner" : "");
+    row.className = "standings-row" + (me ? " me" : "");
     row.innerHTML =
       `<span class="st-pos">${i + 1}º</span>` +
       `<img src="${e.character.photo}" />` +
@@ -907,6 +921,7 @@ function showChampion() {
       `<span class="st-pts">${e.points} pts</span>`;
     listEl.appendChild(row);
   });
+  listEl.style.display = ranking.length > 3 ? "flex" : "none";
   showScreen("champion");
 }
 

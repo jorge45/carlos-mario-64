@@ -11,7 +11,7 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 </script>
-<link rel="stylesheet" href="style.css?v=40" />
+<link rel="stylesheet" href="style.css?v=41" />
 </head>
 <body>
   <!-- Google Tag Manager (noscript) -->
@@ -107,9 +107,41 @@
     <section id="screen-champion" class="screen">
       <div class="champ-trophy">🏆</div>
       <div class="champ-label">¡CAMPEÓN DEL GRAN PREMIO!</div>
-      <div id="champ-face" class="selected-face big champ"></div>
       <div id="champ-name" class="champ-name">—</div>
       <div id="champ-points" class="champ-points"></div>
+
+      <!-- PODIO TOP 3 (estilo Mario Kart) -->
+      <div id="podium" class="podium">
+        <div class="podium-slot slot-2" data-pos="2">
+          <div class="podium-racer">
+            <div class="podium-face"></div>
+            <div class="podium-name">—</div>
+          </div>
+          <div class="podium-block">
+            <span class="podium-num">2</span>
+          </div>
+        </div>
+        <div class="podium-slot slot-1" data-pos="1">
+          <div class="podium-racer">
+            <div class="podium-crown">👑</div>
+            <div class="podium-face"></div>
+            <div class="podium-name">—</div>
+          </div>
+          <div class="podium-block">
+            <span class="podium-num">1</span>
+          </div>
+        </div>
+        <div class="podium-slot slot-3" data-pos="3">
+          <div class="podium-racer">
+            <div class="podium-face"></div>
+            <div class="podium-name">—</div>
+          </div>
+          <div class="podium-block">
+            <span class="podium-num">3</span>
+          </div>
+        </div>
+      </div>
+
       <div id="champ-prize" class="champ-prize">🎖️ Se gana el premio y el número uno 🎖️</div>
       <div id="champ-list" class="standings-list champ-standings"></div>
       <div class="hint">ENTER / ESC para volver al inicio</div>
@@ -137,11 +169,11 @@
   </div>
 
   <script src="js/vendor/three.min.js"></script>
-  <script src="js/data.js?v=40"></script>
-  <script src="js/track.js?v=40"></script>
-  <script src="js/race.js?v=40"></script>
-  <script src="js/main.js?v=40"></script>
-  <script src="js/remote.js?v=40"></script>
-  <script src="js/touch.js?v=40"></script>
+  <script src="js/data.js?v=41"></script>
+  <script src="js/track.js?v=41"></script>
+  <script src="js/race.js?v=41"></script>
+  <script src="js/main.js?v=41"></script>
+  <script src="js/remote.js?v=41"></script>
+  <script src="js/touch.js?v=41"></script>
 </body>
 </html>

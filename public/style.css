@@ -844,6 +844,105 @@ body {
 }
 .champ-standings { min-width: 36vw; }
 
+/* ---------- PODIO TOP 3 (estilo Mario Kart) ---------- */
+.podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0;
+  margin: 18px 0 10px;
+  perspective: 900px;
+}
+.podium-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 12vw;
+  min-width: 120px;
+}
+/* el 1º va al centro, 2º a la izquierda, 3º a la derecha */
+.podium-slot.slot-2 { order: 1; }
+.podium-slot.slot-1 { order: 2; z-index: 3; }
+.podium-slot.slot-3 { order: 3; }
+
+.podium-racer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+.podium-crown {
+  font-size: 2.2vw;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0,0,0,.6));
+  animation: crownBob 1.1s ease-in-out infinite alternate;
+}
+@keyframes crownBob {
+  from { transform: translateY(0); }
+  to   { transform: translateY(-6px); }
+}
+.podium-face {
+  width: 8vw;
+  height: 8vw;
+  min-width: 92px;
+  min-height: 92px;
+  border-radius: 12px;
+  background-size: cover;
+  background-position: center top;
+  background-color: #000;
+  border: 4px solid #fff;
+  box-shadow: 0 6px 14px rgba(0,0,0,.5);
+}
+.podium-name {
+  margin-top: 6px;
+  font-size: 1.1vw;
+  font-weight: 900;
+  color: #fff;
+  letter-spacing: 1px;
+  text-shadow: 1px 2px 0 #000;
+  text-align: center;
+  max-width: 11vw;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.podium-block {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  margin-top: 8px;
+  border-radius: 6px 6px 0 0;
+  background:
+    linear-gradient(180deg, #fdfdfd 0%, #e6e6e6 18%, #cfcfcf 100%);
+  box-shadow:
+    inset 0 3px 0 rgba(255,255,255,.9),
+    0 10px 24px rgba(0,0,0,.45);
+  border-top: 3px solid #fff;
+}
+.podium-num {
+  font-size: 3.4vw;
+  font-weight: 900;
+  font-style: italic;
+  margin-top: 8px;
+  color: #c0392b;
+  text-shadow: 1px 2px 0 rgba(0,0,0,.25);
+  -webkit-text-stroke: 1px rgba(0,0,0,.15);
+}
+/* alturas: 1º el más alto, 3º el más bajo */
+.slot-1 .podium-block { height: 11vw; min-height: 120px; }
+.slot-2 .podium-block { height: 8vw;  min-height: 86px; }
+.slot-3 .podium-block { height: 5.5vw; min-height: 60px; }
+
+/* acentos de medalla */
+.slot-1 .podium-face { border-color: #ffd700; box-shadow: 0 0 22px rgba(255,215,0,.75), 0 6px 14px rgba(0,0,0,.5); }
+.slot-2 .podium-face { border-color: #cfd8dc; }
+.slot-3 .podium-face { border-color: #cd7f32; }
+.slot-1 .podium-face { width: 9vw; height: 9vw; min-width: 104px; min-height: 104px; }
+.slot-1 .podium-name { font-size: 1.3vw; color: #ffe600; }
+.podium-slot.me .podium-name { color: #3ea7ff; }
+.podium-slot.me .podium-face { outline: 3px solid #3ea7ff; outline-offset: 2px; }
+
 /* =========================================================================
    RESPONSIVE — celular / pantallas pequeñas
    Solo afecta a pantallas angostas (celular). El diseño de PC no cambia.
@@ -871,6 +970,13 @@ body {
   .mapselect-body { justify-content: center; }
 
   .selected-name, .champ-name { font-size: 20px; }
+
+  /* PODIO: números y nombres legibles en pantallas pequeñas */
+  .podium-slot { width: 28vw; min-width: 0; }
+  .podium-num { font-size: 32px; }
+  .podium-crown { font-size: 26px; }
+  .podium-name { font-size: 11px; max-width: 26vw; }
+  .slot-1 .podium-name { font-size: 12px; }
 }
 
 /* En orientación vertical, deja sitio abajo para los botones táctiles */
