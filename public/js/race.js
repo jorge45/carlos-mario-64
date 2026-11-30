@@ -279,6 +279,9 @@ class Race {
       this._buildBillboards();
       this._buildStores();
     }
+
+    // Retenes de la patria: controles de policía repartidos por la pista
+    this._buildRetenes();
   }
 
   // ---------------- Publicidad: vallas y tiendas (D1, ara, jovex) ----------
@@ -291,18 +294,19 @@ class Race {
       t.anisotropy = this.maxAniso;
       return t;
     };
-    this.adTex = { jovex: load("jovex.png"), d1: load("d1.png"), ara: load("ara.png") };
+    this.adTex = { jovex: load("jovex.png"), d1: load("d1.png"), ara: load("ara.png"), kingpapa: load("kingpapa.png") };
   }
 
   // Vallas publicitarias alrededor de la pista, justo por fuera del muro,
-  // mirando hacia la pista. Solo anuncios de Jovex (D1 y ara van en las tiendas).
+  // mirando hacia la pista. Intercala Jovex y KingPapa (D1 y ara van en tiendas).
   _buildBillboards() {
-    const ads = [this.adTex.jovex];
     const postMat = new THREE.MeshLambertMaterial({ color: 0x4a4a52 });
     const frameMat = new THREE.MeshLambertMaterial({ color: 0x1b1b22 });
     const W = 13, H = 5.2;                 // tamaño del panel
     const dist = ROAD_HALF + 7;            // separación de la pista
     const count = 18;                      // cantidad alrededor del circuito
+    // Solo unas pocas vallas son de KingPapa (máx 3); el resto, Jovex.
+    const kingSet = new Set([3, 9, 14]);
     for (let i = 0; i < count; i++) {
       const u = i / count;
       const side = i % 2 === 0 ? 1 : -1;
@@ -318,7 +322,7 @@ class Race {
       // marco + panel con el anuncio
       const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, H + 0.6, 0.3), frameMat);
       frame.position.set(0, H + H / 2, 0.0); group.add(frame);
-      const adMat = new THREE.MeshBasicMaterial({ map: ads[i % ads.length] });
+      const adMat = new THREE.MeshBasicMaterial({ map: kingSet.has(i) ? this.adTex.kingpapa : this.adTex.jovex });
       const panel = new THREE.Mesh(new THREE.PlaneGeometry(W, H), adMat);
       panel.position.set(0, H + H / 2, 0.2); group.add(panel);
 
@@ -381,6 +385,50 @@ class Race {
     const signFrame = new THREE.Mesh(new THREE.BoxGeometry(signSize + 0.8, signSize + 0.8, 0.4), bandMat);
     signFrame.position.set(0, Hh + signSize / 2 - 1, D / 2 + 0.1); g.add(signFrame);
     return g;
+  }
+
+  // ---------------- Retenes de la patria (policías en la carretera) ----------
+  // Policías parados en la pista, como obstáculos/personas. Si te chocas con uno
+  // te retiene; pero van en distintos carriles, así que se pueden ESQUIVAR.
+  _buildRetenes() {
+    const loader = new THREE.TextureLoader();
+    const tex = loader.load("assets/characters/reten_policia.png");
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = this.maxAniso;
+
+    const spots = [
+      { u: 0.22, lateral: 0 },
+      { u: 0.40, lateral: -9 },
+      { u: 0.58, lateral: 9 },
+      { u: 0.76, lateral: 0 },
+      { u: 0.90, lateral: -7 },
+    ];
+    this.retenes = [];
+    const W = 7, H = W * (772 / 960);   // proporción real de la imagen
+    for (const s of spots) {
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(W, H, 1);
+      const f = trackFrame(s.u);
+      const x = f.pos.x + f.normal.x * s.lateral;
+      const z = f.pos.z + f.normal.z * s.lateral;
+      sprite.position.set(x, f.pos.y + H / 2, z);   // parado sobre el suelo
+      this.scene.add(sprite);
+      this.retenes.push({ u: s.u, lateral: s.lateral, x, z, sprite });
+    }
+  }
+
+  // Colisión con los policías: si un jugador los toca, lo retienen (igual que
+  // recoger una caja, pero en vez de dar poder, te congela).
+  _updateRetenes(dt) {
+    if (!this.retenes) return;
+    for (const P of this.players) {
+      if (P.reten || P.finished || P.retenCd > 0 || !P.xz) continue;
+      for (const g of this.retenes) {
+        const dx = g.x - P.xz.x, dz = g.z - P.xz.z;
+        if (dx * dx + dz * dz < 20) { this._startReten(P); break; }  // radio ~4.5
+      }
+    }
   }
 
   // ---------------- Rampas-panel (Mundo 3) ----------------
@@ -2226,6 +2274,7 @@ class Race {
         '<canvas class="hud-minimap" width="180" height="180"></canvas>' +
         '<div class="race-message"></div>' +
         '<div class="hud-item empty"><img class="hud-item-img" alt="" /><span class="hud-item-name"></span></div>' +
+        '<div class="hud-reten"><img class="hud-reten-img" src="assets/characters/reten_policia.png" alt="" /><div class="hud-reten-label">RETÉN DE LA PATRIA</div></div>' +
         (this.players.length > 1 ? `<div class="hud-ptag">P${P.index + 1}</div>` : "");
       root.appendChild(view);
 
@@ -2246,6 +2295,7 @@ class Race {
         positions, posSlots,
         minimap: view.querySelector(".hud-minimap"),
         message: view.querySelector(".race-message"),
+        reten: view.querySelector(".hud-reten"),
         item: {
           box: view.querySelector(".hud-item"),
           img: view.querySelector(".hud-item-img"),
@@ -2260,6 +2310,42 @@ class Race {
   _setMessage(text, P) {
     const list = P ? [P] : this.players;
     for (const q of list) if (q.hud && q.hud.message) q.hud.message.textContent = text;
+  }
+
+  // ---------------- Retén de la patria ----------------
+  // Empieza el retén: congela al jugador, guarda la cámara, enseña el overlay
+  // con la policía y lanza el audio (solo P1 dispara el sonido, para no solapar).
+  _startReten(P) {
+    P.reten = { t: 0, dur: 5.7 };
+    P.speed = 0;
+    P.boost = 0; P.star = 0;
+    if (P.hud && P.hud.reten) P.hud.reten.classList.add("show");
+    this._setMessage("¡RETÉN DE LA PATRIA!", P);
+    if (P.index === 0 && window.playReten) window.playReten();
+  }
+
+  _endReten(P) {
+    P.reten = null;
+    P.retenCd = 4.0;   // no vuelve a caer en el mismo retén al arrancar
+    if (P.hud && P.hud.reten) P.hud.reten.classList.remove("show");
+    this._setMessage("", P);
+    if (P.index === 0 && window.stopReten) window.stopReten();
+  }
+
+  // Cámara durante el retén: zoom lento hacia el personaje, de frente.
+  _updateRetenCamera(P) {
+    const g = P.kart.group.position;
+    const yaw = P.kart.group.rotation.y;
+    const prog = Math.min(1, P.reten.t / 1.0);          // 1s de acercamiento
+    const dist = 11 - 6 * prog;                          // de 11 a 5 (zoom in)
+    const height = 4.5 - 2.0 * prog;
+    // delante del kart (mira +Z local), mirando a la cara del personaje
+    P.camera.position.set(
+      g.x + Math.sin(yaw) * dist,
+      g.y + height,
+      g.z + Math.cos(yaw) * dist
+    );
+    P.camera.lookAt(g.x, g.y + 2.2, g.z);
   }
 
   // ---------------- Ciclo ----------------
@@ -2291,6 +2377,7 @@ class Race {
 
   stop() {
     this.running = false;
+    if (window.stopReten) window.stopReten();
     window.removeEventListener("keydown", this._onKeyDown);
     window.removeEventListener("keyup", this._onKeyUp);
     window.removeEventListener("resize", this._resizeHandler);
@@ -2373,6 +2460,7 @@ class Race {
     this._updateRivals(dt);
     if (!this.finished) this._updateAggression(dt);
     this._placeRacers();
+    this._updateRetenes(dt);
     this._updateItems(dt);
     this._updateProjectiles(dt);
     this._updateBananas(dt);
@@ -2381,6 +2469,7 @@ class Race {
 
     for (const P of this.players) {
       if (P.finished) { P.finishTime += dt; this._updateFinishCamera(P); }
+      else if (P.reten) this._updateRetenCamera(P);
       else this._updateCamera(P, 0.14);
     }
     this._updateHUD();
@@ -2412,6 +2501,12 @@ class Race {
   _showResults() {
     const panel = document.getElementById("race-results");
     if (!panel) return;
+    // por si alguien terminó dentro de un retén: corta audio y overlay
+    if (window.stopReten) window.stopReten();
+    for (const P of this.players) {
+      P.reten = null;
+      if (P.hud && P.hud.reten) P.hud.reten.classList.remove("show");
+    }
     // Orden final combinando jugadores y rivales por progreso.
     // Los jugadores que terminaron cuentan como vueltas completas; se ordenan
     // entre sí por el orden en que cruzaron (finishOrder).
@@ -2573,6 +2668,16 @@ class Race {
   }
 
   _updatePlayer(P, dt) {
+    // RETÉN DE LA PATRIA: si está retenido, se queda quieto mientras suena el
+    // audio del policía y la cámara hace zoom. Se libera al terminar.
+    if (P.reten) {
+      P.reten.t += dt;
+      P.speed = 0;
+      if (P.reten.t >= P.reten.dur) this._endReten(P);
+      return;
+    }
+    if (P.retenCd > 0) P.retenCd -= dt;
+
     const accel = this._pressed(P.inputMap.accel);
     const brake = this._pressed(P.inputMap.brake);
     const left = this._pressed(P.inputMap.left);

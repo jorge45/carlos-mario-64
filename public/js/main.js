@@ -131,9 +131,14 @@ let musicStarted = false;
 let userPausedMusic = false; // true si el jugador la pausó a propósito
 const musicBtn = document.getElementById("music-toggle");
 
-// Cambia la canción según el mundo (0..2). Si ya suena esa pista, no la reinicia.
+// Volumen de la música de fondo por mundo. Los mundos 2 y 3 (índices 1 y 2)
+// van un poco más bajos para que no tapen los efectos y las voces.
+const WORLD_MUSIC_VOL = [0.5, 0.3, 0.3, 0.5];
+
+// Cambia la canción según el mundo (0..3). Si ya suena esa pista, no la reinicia.
 function setMusicForWorld(worldIndex) {
   const src = WORLD_MUSIC[worldIndex] || WORLD_MUSIC[0];
+  bgMusic.volume = WORLD_MUSIC_VOL[worldIndex] ?? 0.5;
   // src del Audio es absoluto; comparamos por el final de la ruta
   const already = bgMusic.src && decodeURI(bgMusic.src).endsWith(decodeURI(src));
   if (!already) {
@@ -408,6 +413,19 @@ function playRempalago() {
 }
 window.playRempalago = playRempalago;
 
+// Retén de la patria: el audio del policía que te "retiene" unos segundos.
+const retenSound = new Audio("sonidos/reten.mp3");
+retenSound.preload = "auto";
+retenSound.volume = 1.0;
+function playReten() {
+  try { retenSound.currentTime = 0; retenSound.play().catch(() => {}); } catch (e) {}
+}
+function stopReten() {
+  try { retenSound.pause(); retenSound.currentTime = 0; } catch (e) {}
+}
+window.playReten = playReten;
+window.stopReten = stopReten;
+
 // Sonido de arranque de carrera (YouTube seg 5-8)
 const startSound = new Audio("sonidos/inicio.mp3");
 startSound.preload = "auto";
@@ -507,7 +525,7 @@ function unlockAllAudio() {
   if (audioUnlocked) return;
   const ctx = ensureSfx();
   if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
-  [rayoSound, rempalagoSound, startSound, bgMusic].forEach(primeAudioEl);
+  [rayoSound, rempalagoSound, retenSound, startSound, bgMusic].forEach(primeAudioEl);
   // Voces de los personajes (se crean más abajo; ya existen cuando esto corre).
   if (typeof charVoices !== "undefined") Object.values(charVoices).forEach(primeAudioEl);
   // Y decodifica las voces como buffers de WebAudio para que siempre suenen.
