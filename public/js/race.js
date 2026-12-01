@@ -2601,6 +2601,23 @@ class Race {
 
     this.raceTime = s.t;
 
+    // ---- RETÉN DE LA PATRIA: audio "Bienvenido a la patria Milagro" + cartel ----
+    // El host congela mi kart (vía el modificador rt); aquí el invitado detecta
+    // cuándo SU carro cae/sale del retén para oír el audio y ver el overlay.
+    const L = this.players[li];
+    const inReten = !!(s.p[li] && s.p[li].rt > 0);
+    if (inReten && !this._retenShown) {
+      this._retenShown = true;
+      if (L.hud && L.hud.reten) L.hud.reten.classList.add("show");
+      this._setMessage("¡RETÉN DE LA PATRIA!", L);
+      if (window.playReten) window.playReten();
+    } else if (!inReten && this._retenShown) {
+      this._retenShown = false;
+      if (L.hud && L.hud.reten) L.hud.reten.classList.remove("show");
+      this._setMessage("", L);
+      if (window.stopReten) window.stopReten();
+    }
+
     // Semáforo de arranque y "¡YA!" al pasar a carrera.
     if (s.ph === 0) {
       if (this.startLights) this.startLights.visible = s.lt > 0;
