@@ -1046,10 +1046,12 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "standings":
+      if (window.OnlineRace && window.OnlineRace.inGp) break;  // online: lo maneja OnlineRace
       if (act === "ok") advanceAfterStandings();
       break;
 
     case "champion":
+      if (window.OnlineRace && window.OnlineRace.inGp) break;  // online: lo maneja OnlineRace
       if (act === "ok" || act === "back") showScreen("title");
       break;
   }

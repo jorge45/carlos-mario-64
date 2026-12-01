@@ -351,6 +351,14 @@ function handleMessage(client, raw) {
     return;
   }
 
+  // ---- Online: clasificación / campeón del campeonato (host -> todos) ----
+  if (msg.t === "gp") {
+    if (client.role !== "player" || hostSocket(client.room) !== client) return;
+    broadcastToPlayers(client.room,
+      { t: "gp", phase: msg.phase, points: msg.points, raceNum: msg.raceNum, totalRaces: msg.totalRaces }, client);
+    return;
+  }
+
   // ---- Online: input del invitado -> solo al host ----
   if (msg.t === "input") {
     if (client.role !== "player") return;

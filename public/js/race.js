@@ -2898,6 +2898,15 @@ class Race {
     placeEl.textContent = this.players.length > 1
       ? this.players.map((P) => `P${P.index + 1}: ${P.place}º`).join("   ")
       : `${this.players[0].place}º LUGAR`;
+    // Online: una sola vista -> muestra TU puesto y el aviso del campeonato.
+    if (this.net) {
+      const li = this.net.localIndex;
+      placeEl.textContent = `${this.players[li].place}º LUGAR`;
+      const hint = panel.querySelector(".results-hint");
+      if (hint) hint.textContent = this.net.role === "host"
+        ? "A / ENTER: clasificación"
+        : "Esperando al anfitrión…";
+    }
     panel.classList.add("show");
 
     // Orden final (para el acumulado del Grand Prix)

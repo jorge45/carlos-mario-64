@@ -170,6 +170,15 @@ export class RelayRoom extends DurableObject {
       return;
     }
 
+    // ---- Online: clasificación / campeón del campeonato (host -> todos) ----
+    if (msg.t === "gp") {
+      const st = this._state(ws);
+      if (st.role !== "player" || this._hostSocket() !== ws) return;
+      this._broadcastToPlayers({ t: "gp", phase: msg.phase, points: msg.points,
+        raceNum: msg.raceNum, totalRaces: msg.totalRaces }, ws);
+      return;
+    }
+
     // ---- Online: input del invitado -> solo al host ----
     if (msg.t === "input") {
       const st = this._state(ws);

@@ -119,8 +119,13 @@
         break;
 
       case "start":
-        // El anfitrión arrancó. (Etapa 3: window.OnlineRace.begin arranca la carrera.)
+        // El anfitrión arrancó (1ª o siguiente carrera del campeonato).
         beginRace(msg);
+        break;
+
+      case "gp":
+        // Clasificación / campeón que manda el host entre carreras.
+        if (window.OnlineRace && window.OnlineRace.onGp) window.OnlineRace.onGp(msg);
         break;
 
       // "state" e "input" los consume la carrera en red (Etapa 3).
@@ -259,11 +264,13 @@
     if (wait) { wait.style.display = ""; wait.textContent = txt; }
   }
 
-  // El host arranca: genera semilla y manda start a todos.
+  // El host arranca el campeonato: reinicia puntos y lanza la 1ª carrera.
   function hostStart() {
     if (!isHost || !myChar) return;
+    champPoints = {};
+    champIdx = 0;
     const seed = (Math.random() * 1e9) | 0;
-    const payload = { t: "start", seed, world: 0, cup: 0, roster };
+    const payload = { t: "start", seed, world: GP_WORLDS[0], cup: 0, roster };
     send(payload);
     beginRace(payload);     // el host también arranca su propia carrera
   }
@@ -367,6 +374,14 @@
   let snapTimer = null, inputTimer = null;
   let raceKeysWired = false;
 
+  // ---- Campeonato: 4 carreras seguidas sumando puntos, luego el campeón ----
+  const GP_WORLDS = [0, 1, 2, 3];        // los 4 mundos, en orden
+  let champPoints = null;                // (host) id de personaje -> puntos
+  let champIdx = 0;                      // índice de la carrera actual
+  let gpScreen = null;                   // "standings" | "champion" | null
+
+  function isOnlineHuman(id) { return roster.some((p) => p.char === id); }
+
   function stopTimers() {
     if (snapTimer) { clearInterval(snapTimer); snapTimer = null; }
     if (inputTimer) { clearInterval(inputTimer); inputTimer = null; }
@@ -389,6 +404,7 @@
     isHostFlag = !!cfg.isHost;
     sendFn = cfg.send;
 
+    gpScreen = null;                     // ya no estamos en clasificación/campeón
     setWorld(cfg.world || 0);            // fija el mundo antes de construir la pista
     showScreen("race");
     const canvas = document.getElementById("race-canvas");
@@ -432,22 +448,129 @@
     if (netRace) { try { netRace.stop(); } catch (_) {} netRace = null; }
   }
 
-  // Salir de la carrera: vuelve a la sala de espera (sigue conectado al relay).
+  // Abandonar el campeonato: vuelve a la sala y limpia los puntos.
   function exitRace() {
+    gpScreen = null;
+    champPoints = null; champIdx = 0;
     endNetRace();
     showLobby();
   }
+
+  // ---- Campeonato: avanzar entre carreras ----
+
+  // HOST: termina la carrera actual, suma los puntos y manda clasificación/campeón.
+  function hostFinishRace() {
+    if (!isHostFlag || !netRace) return;
+    // Ranking de los 8 corredores (llegados por orden; el resto por progreso).
+    const ranking = netRace.racers
+      .map((rc) => ({ id: rc.character.id, rank: netRace._rankOf(rc) }))
+      .sort((a, b) => b.rank - a.rank);
+    champPoints = champPoints || {};
+    ranking.forEach((e, i) => {
+      champPoints[e.id] = (champPoints[e.id] || 0) + (PLACE_POINTS[i] || 0);
+    });
+    const isLast = champIdx >= GP_WORLDS.length - 1;
+    const payload = { phase: isLast ? "champion" : "standings", points: champPoints,
+                      raceNum: champIdx + 1, totalRaces: GP_WORLDS.length };
+    send(Object.assign({ t: "gp" }, payload));
+    showGp(payload);
+  }
+
+  // HOST: desde la clasificación, arranca la siguiente carrera.
+  function hostNextRace() {
+    if (!isHostFlag) return;
+    champIdx++;
+    const world = GP_WORLDS[champIdx] || 0;
+    const seed = (Math.random() * 1e9) | 0;
+    send({ t: "start", seed, world, cup: 0, roster });
+    beginRace({ seed, world, cup: 0, roster });
+  }
+
+  // Pinta la clasificación o el campeón (host e invitados) con los puntos del host.
+  function showGp(data) {
+    if (raceActive) endNetRace();          // corta la carrera antes de mostrar
+    gpScreen = data.phase;
+    const ranking = Object.keys(data.points || {})
+      .map((id) => ({ character: CHARACTERS.find((c) => c.id === id), points: data.points[id] }))
+      .filter((e) => e.character)
+      .sort((a, b) => b.points - a.points);
+    if (data.phase === "champion") renderChampion(ranking);
+    else renderStandings(ranking, data);
+  }
+
+  function rankRow(e, i) {
+    const me = isOnlineHuman(e.character.id);
+    const row = document.createElement("div");
+    row.className = "standings-row" + (me ? " me" : "");
+    row.innerHTML =
+      `<span class="st-pos">${i + 1}º</span>` +
+      `<img src="${e.character.photo}" />` +
+      `<span class="st-name">${e.character.name}</span>` +
+      `<span class="st-pts">${e.points} pts</span>`;
+    return row;
+  }
+
+  function renderStandings(ranking, data) {
+    $("standings-head").textContent = `CLASIFICACIÓN · CARRERA ${data.raceNum} DE ${data.totalRaces}`;
+    const listEl = $("standings-list");
+    listEl.innerHTML = "";
+    ranking.forEach((e, i) => listEl.appendChild(rankRow(e, i)));
+    $("standings-hint").textContent = isHostFlag
+      ? "Toca A / ENTER para la siguiente carrera"
+      : "Esperando al anfitrión…";
+    showScreen("standings");
+  }
+
+  function renderChampion(ranking) {
+    const champ = ranking[0];
+    if (champ) {
+      $("champ-name").textContent = champ.character.name;
+      $("champ-points").textContent = `${champ.points} puntos`;
+    }
+    for (let pos = 1; pos <= 3; pos++) {
+      const slot = document.querySelector(`.podium-slot.slot-${pos}`);
+      if (!slot) continue;
+      const e = ranking[pos - 1];
+      if (!e) { slot.style.visibility = "hidden"; continue; }
+      slot.style.visibility = "visible";
+      slot.querySelector(".podium-face").style.backgroundImage = `url(${e.character.photo})`;
+      slot.querySelector(".podium-name").textContent = e.character.name;
+      slot.classList.toggle("me", isOnlineHuman(e.character.id));
+    }
+    const listEl = $("champ-list");
+    listEl.innerHTML = "";
+    ranking.slice(3).forEach((e, idx) => listEl.appendChild(rankRow(e, idx + 3)));
+    listEl.style.display = ranking.length > 3 ? "flex" : "none";
+    const hint = document.querySelector("#screen-champion .hint");
+    if (hint) hint.textContent = isHostFlag ? "Toca A / ENTER para volver a la sala" : "¡Fin del campeonato!";
+    showScreen("champion");
+  }
+
+  // El invitado recibe la clasificación/campeón del host.
+  function onGp(data) { showGp(data); }
 
   function wireRaceKeys() {
     if (raceKeysWired) return;
     raceKeysWired = true;
     window.addEventListener("keydown", (e) => {
+      const confirm = e.code === "Enter" || e.code === "KeyF" || e.code === "Space";
+      // --- Pantalla de clasificación (entre carreras) ---
+      if (gpScreen === "standings") {
+        if (e.code === "Escape") { exitRace(); return; }
+        if (confirm && isHostFlag) hostNextRace();
+        return;
+      }
+      // --- Pantalla de campeón (fin del campeonato) ---
+      if (gpScreen === "champion") {
+        if (confirm || e.code === "Escape") exitRace();
+        return;
+      }
+      // --- En carrera ---
       if (!raceActive || !netRace) return;
       if (e.code === "Escape") { exitRace(); return; }
-      // Tras la meta, Enter / F / A vuelven a la sala (host o invitado).
-      if ((netRace.finished || netRace._resultsShown) &&
-          (e.code === "Enter" || e.code === "KeyF" || e.code === "Space")) {
-        exitRace();
+      if ((netRace.finished || netRace._resultsShown) && confirm) {
+        if (isHostFlag) hostFinishRace();   // el host avanza el campeonato
+        // el invitado espera a que el host avance
       }
     });
   }
@@ -455,8 +578,10 @@
   window.OnlineRace = {
     begin: beginNetRace,
     onNet,
+    onGp,
     exit: exitRace,
     get active() { return raceActive; },
+    get inGp() { return gpScreen != null; },
   };
 
   // API pública usada por main.js
