@@ -322,6 +322,20 @@
     $("lobby-share").addEventListener("click", doShare);
     $("lobby-start").addEventListener("click", hostStart);
 
+    // Avanzar el campeonato tocando en cualquier parte de la pantalla (celular).
+    $("screen-standings").addEventListener("click", () => {
+      if (gpScreen === "standings" && isHostFlag) hostNextRace();
+    });
+    $("screen-champion").addEventListener("click", () => {
+      if (gpScreen === "champion") exitRace();
+    });
+    // Tras la meta: tocar los resultados avanza (host) el campeonato.
+    const results = document.getElementById("race-results");
+    if (results) results.addEventListener("click", () => {
+      if (!raceActive || !netRace) return;
+      if ((netRace.finished || netRace._resultsShown) && isHostFlag) hostFinishRace();
+    });
+
     // ESC / "atrás" dentro de online: volver y cerrar la sala.
     window.addEventListener("keydown", (e) => {
       if (e.code !== "Escape") return;
@@ -387,6 +401,28 @@
     if (inputTimer) { clearInterval(inputTimer); inputTimer = null; }
   }
 
+  // Overlay "CARGANDO…" para dar feedback inmediato mientras se construye el
+  // mundo nuevo (la escena 3D pesa y congela ~1-2s en el celular).
+  function showLoading(world) {
+    let el = document.getElementById("net-loading");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "net-loading";
+      el.style.cssText = "position:fixed;inset:0;z-index:99998;display:flex;" +
+        "flex-direction:column;align-items:center;justify-content:center;gap:14px;" +
+        "background:radial-gradient(circle at 50% 40%,#124a2e,#071a16);" +
+        "color:#ffe600;font:800 22px system-ui,sans-serif;letter-spacing:1px;";
+      document.body.appendChild(el);
+    }
+    const n = GP_WORLDS.indexOf(world); const idx = n >= 0 ? n + 1 : 1;
+    el.innerHTML = `<div style="font-size:46px">🏁</div><div>CARGANDO CARRERA ${idx} DE ${GP_WORLDS.length}…</div>`;
+    el.style.display = "flex";
+  }
+  function hideLoading() {
+    const el = document.getElementById("net-loading");
+    if (el) el.style.display = "none";
+  }
+
   function beginNetRace(cfg) {
     // Roster ordenado por pid -> índices de jugador estables en todos los equipos.
     const r = (cfg.roster || []).slice().sort((a, b) => a.pid - b.pid);
@@ -403,32 +439,38 @@
     r.forEach((p, i) => { pidIndex[p.pid] = i; });
     isHostFlag = !!cfg.isHost;
     sendFn = cfg.send;
-
     gpScreen = null;                     // ya no estamos en clasificación/campeón
-    setWorld(cfg.world || 0);            // fija el mundo antes de construir la pista
-    showScreen("race");
-    const canvas = document.getElementById("race-canvas");
-    netRace = new Race(canvas, chars, null, null);
-    netRace.setNet({ role: isHostFlag ? "host" : "guest", localIndex });
-    netRace.start();
-    raceActive = true;
-    window.__netRace = netRace;   // referencia para depurar en consola
 
-    setMusicForWorld(cfg.world || 0);
-    startMusic();
+    // Feedback YA: pinta "CARGANDO…" y construye el mundo en el siguiente frame,
+    // para que el celular no se vea congelado al tocar A.
+    showLoading(cfg.world || 0);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      setWorld(cfg.world || 0);          // fija el mundo antes de construir la pista
+      showScreen("race");
+      const canvas = document.getElementById("race-canvas");
+      netRace = new Race(canvas, chars, null, null);
+      netRace.setNet({ role: isHostFlag ? "host" : "guest", localIndex });
+      netRace.start();
+      raceActive = true;
+      window.__netRace = netRace;   // referencia para depurar en consola
+      hideLoading();
 
-    // Host: envía snapshots ~15/seg. Invitado: envía su input ~20/seg.
-    stopTimers();
-    if (isHostFlag) {
-      snapTimer = setInterval(() => {
-        if (raceActive && netRace) send({ t: "state", s: netRace.netSnapshot() });
-      }, 40);
-    } else {
-      inputTimer = setInterval(() => {
-        if (raceActive && netRace) send({ t: "input", keys: netRace.netLocalInput() });
-      }, 50);
-    }
-    wireRaceKeys();
+      setMusicForWorld(cfg.world || 0);
+      startMusic();
+
+      // Host: envía snapshots. Invitado: envía su input.
+      stopTimers();
+      if (isHostFlag) {
+        snapTimer = setInterval(() => {
+          if (raceActive && netRace) send({ t: "state", s: netRace.netSnapshot() });
+        }, 40);
+      } else {
+        inputTimer = setInterval(() => {
+          if (raceActive && netRace) send({ t: "input", keys: netRace.netLocalInput() });
+        }, 50);
+      }
+      wireRaceKeys();
+    }));
   }
 
   // Mensajes de red de la carrera (enrutados desde handle()).
