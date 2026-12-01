@@ -406,7 +406,7 @@
     if (isHostFlag) {
       snapTimer = setInterval(() => {
         if (raceActive && netRace) send({ t: "state", s: netRace.netSnapshot() });
-      }, 50);
+      }, 40);
     } else {
       inputTimer = setInterval(() => {
         if (raceActive && netRace) send({ t: "input", keys: netRace.netLocalInput() });

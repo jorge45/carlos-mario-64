@@ -2047,6 +2047,8 @@ class Race {
     if (!p) return;
     P.heldPower = null;
     this._updateItemHUD(P);
+    // Cartel al LANZAR (se ve en el host y, por evento, en los invitados).
+    if (this.net) this._announce("💥 " + p.name, p.color);
 
     switch (p.id) {
       case "turbo":    P.boost = Math.max(P.boost, 1.8); P.speed = Math.max(P.speed, MAX_SPEED * 1.15); if (window.playPowerUse) window.playPowerUse(); break;
@@ -2612,7 +2614,15 @@ class Race {
     }
     this._lastPh = s.ph;
 
-    this._syncFxGhosts(b.fx || []);   // proyectiles y plátanos del host
+    // Proyectiles/plátanos del host: interpolados para que vuelen suaves.
+    let fxList = b.fx || [];
+    if (a && a.fx && b.fx && a.fx.length === b.fx.length) {
+      fxList = b.fx.map((d, i) => {
+        const e = a.fx[i];
+        return [lerp(e[0], d[0]), lerp(e[1], d[1]), lerp(e[2], d[2]), d[3]];
+      });
+    }
+    this._syncFxGhosts(fxList);
     this._netCamera(this.players[this.net.localIndex]);
     this._updateHUD();
 
@@ -2686,15 +2696,18 @@ class Race {
   // ítem del host, converge en unos frames (sin saltos bruscos).
   _reconcile(P, pm) {
     if (!pm || pm.u == null) return;
+    P.lap = pm.l;   // la vuelta la cuenta el host (autoritativo)
     let du = pm.u - P.u;
     if (du > 0.5) du -= 1; else if (du < -0.5) du += 1;   // vuelta (wrap, camino corto)
-    // corrección fuerte si hay mucha deriva (choque), suave si va fino.
-    // NO re-normalizamos u a [0,1): el host usa la misma convención (la parrilla
-    // está en u negativa, detrás de la meta); trackFrame() ya hace el módulo.
-    const kBig = Math.abs(du) > 0.02 ? 0.5 : 0.12;
-    P.u += du * kBig;
-    P.lateral += (pm.lat - P.lateral) * (Math.abs(pm.lat - P.lateral) > 4 ? 0.5 : 0.12);
-    P.lap = pm.l;   // la vuelta la cuenta el host
+    // ZONA MUERTA: bajo este umbral la diferencia es solo el retraso normal de la
+    // red (el host va un poco atrás). Corregirla produce TIRONES, así que la
+    // ignoramos y dejamos que mande la predicción local (suave). Solo corregimos
+    // desincronizaciones grandes: un choque fuerte, un retén, un teletransporte.
+    // (No re-normalizamos u a [0,1): el host usa la misma convención; trackFrame
+    //  ya hace el módulo, y la parrilla está en u negativa detrás de la meta.)
+    if (Math.abs(du) > 0.05) P.u += du * 0.5;
+    const dlat = pm.lat - P.lateral;
+    if (Math.abs(dlat) > 3) P.lateral += dlat * 0.4;     // solo empujones laterales fuertes
   }
 
   // Coloca UN solo kart desde su u/lateral (igual que _placeRacers, para el

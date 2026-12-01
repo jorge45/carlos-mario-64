@@ -250,6 +250,15 @@ export default {
 
     // Todo lo demás (index.html, control.html, assets/, js/, sonidos/, style.css)
     // lo sirve el almacén de archivos estáticos.
-    return env.ASSETS.fetch(request);
+    const res = await env.ASSETS.fetch(request);
+    // El HTML NO se cachea: así, al desplegar una versión nueva, el celular baja
+    // el index fresco (que apunta a los .js nuevos) en vez de quedarse con el viejo.
+    const ct = res.headers.get("content-type") || "";
+    if (ct.includes("text/html")) {
+      const h = new Headers(res.headers);
+      h.set("Cache-Control", "no-cache, no-store, must-revalidate");
+      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+    }
+    return res;
   },
 };
