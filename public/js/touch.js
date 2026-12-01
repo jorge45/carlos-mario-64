@@ -39,6 +39,11 @@
 
   // ---- ¿Estamos corriendo una carrera (no en menú ni en resultados)? ----
   function isRacing() {
+    // Online: la carrera vive en __netRace, no en currentRace.
+    if (window.OnlineRace && window.OnlineRace.active &&
+        window.__netRace && !window.__netRace.finished) {
+      return true;
+    }
     return (
       typeof state !== "undefined" && state === "race" &&
       typeof currentRace !== "undefined" && currentRace && !currentRace.finished

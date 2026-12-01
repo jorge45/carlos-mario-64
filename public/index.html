@@ -11,7 +11,7 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 </script>
-<link rel="stylesheet" href="style.css?v=42" />
+<link rel="stylesheet" href="style.css?v=46" />
 </head>
 <body>
   <!-- Google Tag Manager (noscript) -->
@@ -42,8 +42,49 @@
           <div class="mode-label">2 JUGADORES</div>
           <div class="mode-soon">PANTALLA DIVIDIDA</div>
         </div>
+        <div class="mode-box" data-mode="online">
+          <div class="mode-icon">🌐</div>
+          <div class="mode-label">ONLINE</div>
+          <div class="mode-soon">CON AMIGOS · HASTA 4</div>
+        </div>
       </div>
       <div class="hint">↑ ↓ ← → para moverte · ENTER para elegir · ESC para volver</div>
+    </section>
+
+    <!-- ONLINE: crear o unirse a una sala -->
+    <section id="screen-online" class="screen">
+      <h1 class="retro-title"><span class="title-text">ONLINE</span></h1>
+      <div class="online-home">
+        <button type="button" id="online-create" class="online-btn big">🏁 CREAR PARTIDA</button>
+        <div class="online-or">— o únete a la de un amigo —</div>
+        <div class="online-join-row">
+          <input id="online-code" class="online-code-input" inputmode="latin" autocomplete="off"
+                 maxlength="4" placeholder="CÓDIGO" />
+          <button type="button" id="online-join" class="online-btn">ENTRAR</button>
+        </div>
+        <div id="online-error" class="online-error"></div>
+      </div>
+      <div class="hint">Comparte el enlace por WhatsApp y jueguen juntos · ESC para volver</div>
+    </section>
+
+    <!-- ONLINE: sala de espera (lobby) -->
+    <section id="screen-lobby" class="screen">
+      <h1 class="retro-title"><span class="title-text">SALA DE ESPERA</span></h1>
+      <div class="lobby-code-bar">
+        <span class="lobby-code-label">CÓDIGO</span>
+        <span id="lobby-code" class="lobby-code">—</span>
+        <button type="button" id="lobby-share" class="online-btn small">📤 COMPARTIR LINK</button>
+      </div>
+      <div id="lobby-players" class="lobby-players"></div>
+      <div class="lobby-pick">
+        <div class="lobby-pick-title">TU PERSONAJE</div>
+        <div id="lobby-char-grid" class="lobby-char-grid"></div>
+      </div>
+      <div class="lobby-actions">
+        <button type="button" id="lobby-start" class="online-btn big">¡EMPEZAR!</button>
+        <div id="lobby-wait" class="lobby-wait">Esperando a que el anfitrión arranque…</div>
+      </div>
+      <div class="hint">ESC para salir de la sala</div>
     </section>
 
     <!-- CHARACTER SELECT SCREEN -->
@@ -169,11 +210,12 @@
   </div>
 
   <script src="js/vendor/three.min.js"></script>
-  <script src="js/data.js?v=42"></script>
-  <script src="js/track.js?v=42"></script>
-  <script src="js/race.js?v=42"></script>
-  <script src="js/main.js?v=42"></script>
-  <script src="js/remote.js?v=42"></script>
-  <script src="js/touch.js?v=42"></script>
+  <script src="js/data.js?v=46"></script>
+  <script src="js/track.js?v=46"></script>
+  <script src="js/race.js?v=46"></script>
+  <script src="js/main.js?v=46"></script>
+  <script src="js/online.js?v=46"></script>
+  <script src="js/remote.js?v=46"></script>
+  <script src="js/touch.js?v=46"></script>
 </body>
 </html>

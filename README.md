@@ -2,11 +2,12 @@
 
 Un homenaje casero a **Mario Kart 64**, con personajes propios. Corre en el navegador y es **open source** (licencia [MIT](LICENSE)) — cualquiera puede jugarlo, modificarlo y aportar.
 
-## 🎮 Tres formas de jugar
+## 🎮 Cuatro formas de jugar
 
 1. **Teclado** (PC o TV por HDMI) — flechas / `WASD`.
 2. **Celular como mando** — escaneas un QR y tu celular controla el juego del PC (hasta **2 jugadores** en pantalla dividida, un celular cada uno).
 3. **Directo en el celular** — abres el juego en el celular y aparecen **controles táctiles** en pantalla (D-pad + botones A/B). Sin PC.
+4. **Online con amigos** — en el menú eliges **🌐 ONLINE**, creas una partida y compartes el enlace (o el código de 4 letras) por WhatsApp. Hasta **4 personas**, cada una desde su propio celular, corren la misma carrera. El primero en entrar es el *anfitrión*: su dispositivo simula la carrera y los demás reciben las posiciones en tiempo real.
 
 ## ▶️ Jugar en local
 

@@ -64,6 +64,20 @@ class Race {
     return false;
   }
 
+  // Lee el input de un jugador como booleanos {accel,brake,left,right,use}.
+  // Online: un jugador remoto (en el host) trae su input por la red en P.netInput;
+  // los jugadores locales lo leen del teclado/táctil con su mapa de teclas.
+  _readInput(P) {
+    if (P.netInput) return P.netInput;
+    return {
+      accel: this._pressed(P.inputMap.accel),
+      brake: this._pressed(P.inputMap.brake),
+      left: this._pressed(P.inputMap.left),
+      right: this._pressed(P.inputMap.right),
+      use: this._pressed(P.inputMap.use),
+    };
+  }
+
   // Mapa de teclas por jugador. Con 1 jugador acepta flechas Y WASD.
   _inputMapFor(index) {
     if (this.numPlayers === 1) {
@@ -847,6 +861,7 @@ class Race {
 
   // level: 0 nada, 1 rojo, 2 rojo+amarillo, 3 verde
   _setStartLights(level) {
+    this._lightsLevel = level;   // recordado para enviarlo a los invitados (online)
     if (!this.lightBulbs) return;
     const states = [
       [false, false, false],
@@ -1988,6 +2003,7 @@ class Race {
 
   // Aviso genérico en pantalla (reutiliza el cartel de poderes)
   _announce(text, color) {
+    this._netEmit({ k: "ann", t: text, c: color });   // que los invitados lo vean igual
     const el = document.getElementById("powerup-announce");
     if (!el) return;
     el.textContent = text;
@@ -2047,6 +2063,9 @@ class Race {
 
   // REMPÁLAGO: relámpago en pantalla, trueno + audio del rempálago y encoge/ralentiza a todos menos al lanzador
   _castLightning(caster) {
+    this._netEmit({ k: "flash" });
+    this._netEmit({ k: "sfx", s: "playThunder" });
+    this._netEmit({ k: "sfx", s: "playRempalago" });
     const fl = document.getElementById("flash-overlay");
     if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
     if (window.playThunder) window.playThunder();
@@ -2403,6 +2422,305 @@ class Race {
     return { x: half, y: 0, w: w - half, h };
   }
 
+  // =========================================================================
+  //  NETCODE ONLINE — host autoritativo / invitado "réplica"
+  //  -------------------------------------------------------------------------
+  //  HOST: simula todo (jugadores humanos + rivales IA) y manda "snapshots" con
+  //        la transformada de cada kart ~15/seg. Los jugadores remotos le llegan
+  //        por la red (P.netInput); su propio jugador usa teclado/táctil.
+  //  INVITADO: no simula nada. Cada snapshot coloca los karts (interpolados),
+  //        mueve su cámara y pinta su HUD. Manda su input al host.
+  // =========================================================================
+  // cfg = { role:'host'|'guest', localIndex }
+  setNet(cfg) {
+    this.net = cfg;
+    const full = {
+      accel: ["ArrowUp", "KeyW"], brake: ["ArrowDown", "KeyS"],
+      left: ["ArrowLeft", "KeyA"], right: ["ArrowRight", "KeyD"],
+      use: ["Space", "ShiftLeft", "ShiftRight", "KeyF"],
+    };
+    this.players.forEach((P, i) => {
+      if (i === cfg.localIndex) {
+        P._isLocal = true;
+        P.inputMap = full;              // el jugador local maneja con teclado/táctil
+      } else if (cfg.role === "host") {
+        P.netInput = { accel: false, brake: false, left: false, right: false, use: false };
+      }
+    });
+    // Online = una sola vista (la del jugador local), nunca pantalla dividida.
+    const root = document.getElementById("hud-root");
+    if (root) root.classList.remove("split");
+    this.players.forEach((P, i) => {
+      if (P.hud && P.hud.root && i !== cfg.localIndex) P.hud.root.style.display = "none";
+    });
+    this._netTargets = null;
+    this._lastPh = 0;
+  }
+
+  // Input del jugador local (para que el invitado lo mande al host).
+  netLocalInput() {
+    return this._readInput(this.players[this.net.localIndex]);
+  }
+
+  // El host registra el input de un jugador remoto (por su índice en players).
+  setRemoteInput(index, keys) {
+    const P = this.players[index];
+    if (!P || !P.netInput) return;
+    P.netInput.accel = !!keys.accel; P.netInput.brake = !!keys.brake;
+    P.netInput.left = !!keys.left; P.netInput.right = !!keys.right;
+    P.netInput.use = !!keys.use;
+  }
+
+  // El host apila un evento de efecto (cartel de poder, destello…) para enviarlo
+  // a los invitados en el próximo snapshot, y que lo vean/oigan igual que el host.
+  _netEmit(ev) {
+    if (this.net && this.net.role === "host") {
+      (this._netEvents || (this._netEvents = [])).push(ev);
+    }
+  }
+
+  // Foto compacta del estado (host -> invitados). Por corredor:
+  //   [x, y, z, rotY, rotZ, escala, progreso]
+  // Por jugador, además de HUD: u/lateral (para reconciliar la predicción del
+  // invitado) y los modificadores activos (turbo, estrella, lentitud, trompo…).
+  netSnapshot() {
+    const r2 = (n) => Math.round(n * 100) / 100;
+    const r3 = (n) => Math.round(n * 1000) / 1000;
+    const r = this.racers.map((rc) => {
+      const g = rc.kart.group;
+      const prog = rc.isPlayer ? (rc.progress || 0) : ((rc.laps || 0) + (rc.u || 0));
+      return [r2(g.position.x), r2(g.position.y), r2(g.position.z),
+              r3(g.rotation.y), r3(g.rotation.z), r2(g.scale.x), r3(prog)];
+    });
+    const p = this.players.map((P) => ({
+      u: r3(P.u), lat: r2(P.lateral), l: P.lap, f: P.finished ? 1 : 0, fo: P.finishOrder || 0,
+      h: P.heldPower ? P.heldPower.id : null,
+      bo: r2(P.boost || 0), st: r2(P.star || 0), sl: r2(P.slow || 0), sh: r2(P.shrink || 0),
+      sp: r2(P.playerSpin || 0), rt: P.reten ? r2(Math.max(0, P.reten.dur - P.reten.t)) : 0,
+    }));
+    const ph = this.phase === "racing" ? 1 : (this.phase === "finished" ? 2 : 0);
+    const ev = this._netEvents && this._netEvents.length ? this._netEvents : null;
+    this._netEvents = [];
+    const over = this.players.every((q) => q.finished) ? 1 : 0;
+    // Proyectiles (caparazones, arepas) y plátanos en pista -> [x,y,z, textura]
+    // para que el invitado los VEA (son sprites con la misma powerTex).
+    const fx = [];
+    for (const pr of this.projectiles) {
+      const m = pr.mesh.position;
+      fx.push([r2(m.x), r2(m.y), r2(m.z), pr.kind === "fuego" ? "arepa" : pr.kind]);
+    }
+    for (const bn of this.bananas) {
+      const m = bn.mesh.position;
+      fx.push([r2(m.x), r2(m.y), r2(m.z), "platano"]);
+    }
+    return { t: r2(this.raceTime), ph, lt: this._lightsLevel || 0, r, p, ev,
+             fx: fx.length ? fx : null, over };
+  }
+
+  // El invitado guarda los DOS últimos snapshots para interpolar a los demás
+  // corredores, y procesa los eventos de efecto una sola vez por snapshot.
+  netApply(s) {
+    const now = performance.now();
+    this._snapPrev = this._snapCur || s;
+    this._snapPrevT = this._snapCurT != null ? this._snapCurT : now;
+    this._snapCur = s;
+    this._snapCurT = now;
+    const gap = Math.max(16, now - this._snapPrevT);
+    this._snapInterval = this._snapInterval ? this._snapInterval * 0.7 + gap * 0.3 : gap;
+    if (s.ev) for (const ev of s.ev) this._netPlayEvent(ev);
+  }
+
+  // El invitado reproduce un evento de efecto recibido del host.
+  _netPlayEvent(ev) {
+    if (ev.k === "ann") {
+      this._announce(ev.t, ev.c);
+    } else if (ev.k === "flash") {
+      const fl = document.getElementById("flash-overlay");
+      if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
+    } else if (ev.k === "sfx" && ev.s && window[ev.s]) {
+      window[ev.s]();
+    }
+  }
+
+  // Un frame del invitado: PREDICE su propio kart al instante (física local) y
+  // solo interpola a los demás corredores desde los snapshots del host.
+  _netGuestUpdate(dt) {
+    const a = this._snapPrev, b = this._snapCur;
+    if (!b) return;
+    const s = b;
+    const li = this.net.localIndex;
+    const own = this.players[li];
+    // Predecir solo cuando ya está en carrera y no ha terminado; en intro y tras
+    // la meta, el host manda todo (karts en parrilla / crucero).
+    const predictOwn = s.ph >= 1 && !(s.p[li] && s.p[li].f);
+
+    // ---- Los DEMÁS corredores: interpolación entre los dos últimos snapshots ----
+    const iv = this._snapInterval || 50;
+    let alpha = (performance.now() - this._snapCurT) / iv;
+    if (alpha < 0) alpha = 0; else if (alpha > 1) alpha = 1;
+    const lerp = (x, y) => x + (y - x) * alpha;
+    this.racers.forEach((rc, i) => {
+      if (i === li && predictOwn) return;     // el propio kart se predice aparte
+      const da = (a && a.r[i]) || b.r[i];
+      const db = b.r[i]; if (!db) return;
+      const g = rc.kart.group;
+      g.position.set(lerp(da[0], db[0]), lerp(da[1], db[1]), lerp(da[2], db[2]));
+      g.rotation.y = this._lerpAngle(da[3], db[3], alpha);
+      g.rotation.z = lerp(da[4], db[4]);
+      g.scale.setScalar(lerp(da[5], db[5]));
+      rc.xz = { x: g.position.x, z: g.position.z };
+      rc.progress = db[6];
+      for (const w of rc.kart.wheels) w.rotation.x += 0.25;
+    });
+
+    // ---- HUD / estado de todos los jugadores (vuelta, poder, terminado) ----
+    s.p.forEach((pm, i) => {
+      const P = this.players[i]; if (!P) return;
+      P.lap = pm.l; P.finished = !!pm.f; P.finishOrder = pm.fo;
+      const heldId = pm.h || null;
+      if (((P.heldPower && P.heldPower.id) || null) !== heldId) {
+        P.heldPower = heldId ? POWERS.find((x) => x.id === heldId) : null;
+        this._updateItemHUD(P);
+      }
+    });
+
+    // ---- MI kart: predicción local + reconciliación suave con el host ----
+    if (predictOwn) {
+      const pm = s.p[li];
+      this._applyMods(own, pm);               // turbo/estrella/lentitud/trompo del host
+      this._predicting = true;
+      this._updatePlayer(own, dt);            // física real, respuesta instantánea
+      this._predicting = false;
+      if (own.playerSpin > 0) { own.playerSpin -= dt; own.playerSpinAngle = (own.playerSpinAngle || 0) + dt * 16; }
+      else own.playerSpinAngle = 0;
+      this._reconcile(own, pm);               // corrige deriva (choques, ítems del host)
+      this._placeOne(own);
+    }
+
+    this.raceTime = s.t;
+
+    // Semáforo de arranque y "¡YA!" al pasar a carrera.
+    if (s.ph === 0) {
+      if (this.startLights) this.startLights.visible = s.lt > 0;
+      this._setStartLights(s.lt);
+    } else if (this._lastPh === 0 && s.ph >= 1) {
+      if (this.startLights) this.startLights.visible = false;
+      const L = this.players[this.net.localIndex];
+      this._setMessage("¡YA!", L);
+      setTimeout(() => { if (this.running) this._setMessage("", L); }, 700);
+      if (window.startEngine) window.startEngine();
+    }
+    this._lastPh = s.ph;
+
+    this._syncFxGhosts(b.fx || []);   // proyectiles y plátanos del host
+    this._netCamera(this.players[this.net.localIndex]);
+    this._updateHUD();
+
+    // Resultados: al cruzar MI meta (o cuando ya terminaron todos).
+    const ownFin = s.p[li] && s.p[li].f;
+    if ((ownFin || s.over) && !this._netOver) {
+      this._netOver = true;
+      this.finished = true;
+      this._showResults();
+    }
+  }
+
+  // Interpolación angular por el camino más corto.
+  _lerpAngle(a, b, k) {
+    const d = Math.atan2(Math.sin(b - a), Math.cos(b - a));
+    return a + d * k;
+  }
+
+  // Cámara de persecución del invitado, derivada solo de la transformada del kart.
+  _netCamera(P) {
+    if (!P) return;
+    const g = P.kart.group.position;
+    const ry = P.kart.group.rotation.y;
+    const fx = Math.sin(ry), fz = Math.cos(ry);
+    const back = 11, height = 6, look = 14;
+    const tp = new THREE.Vector3(g.x - fx * back, g.y + height, g.z - fz * back);
+    const tl = new THREE.Vector3(g.x + fx * look, g.y + 2.2, g.z + fz * look);
+    if (!P._camInit) { P.camPos.copy(tp); P.camLook.copy(tl); P._camInit = true; }
+    P.camPos.lerp(tp, 0.2); P.camLook.lerp(tl, 0.2);
+    P.camera.position.copy(P.camPos);
+    P.camera.lookAt(P.camLook);
+  }
+
+  // El invitado dibuja los proyectiles/plátanos del host con un pool de sprites
+  // reutilizable (mismas texturas powerTex que usa el host).
+  _syncFxGhosts(list) {
+    const pool = this._fxGhosts || (this._fxGhosts = []);
+    while (pool.length < list.length) {
+      const mat = new THREE.SpriteMaterial({ transparent: true, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(2.4, 2.4, 1);
+      this.scene.add(sp);
+      pool.push(sp);
+    }
+    while (pool.length > list.length) {
+      const sp = pool.pop();
+      this.scene.remove(sp);
+    }
+    list.forEach((d, i) => {
+      const sp = pool[i];
+      const tex = this.powerTex && this.powerTex[d[3]];
+      if (tex && sp.material.map !== tex) { sp.material.map = tex; sp.material.needsUpdate = true; }
+      sp.position.set(d[0], d[1], d[2]);
+      sp.visible = true;
+    });
+  }
+
+  // Aplica al propio kart los modificadores que decide el host (el invitado no
+  // los calcula: los recibe y su predicción los respeta).
+  _applyMods(P, pm) {
+    if (!pm) return;
+    P.boost = pm.bo || 0; P.star = pm.st || 0; P.slow = pm.sl || 0; P.shrink = pm.sh || 0;
+    P.playerSpin = pm.sp || 0;
+    // Retén de la patria: el host dicta el tiempo restante; congela la predicción.
+    if (pm.rt > 0) { if (!P.reten) P.reten = { t: 0, dur: pm.rt }; else { P.reten.dur = pm.rt; P.reten.t = 0; } }
+    else P.reten = null;
+  }
+
+  // Reconcilia suavemente el kart predicho hacia la posición autoritativa del
+  // host (en u/lateral). Normalmente es un ajuste mínimo; tras un choque o un
+  // ítem del host, converge en unos frames (sin saltos bruscos).
+  _reconcile(P, pm) {
+    if (!pm || pm.u == null) return;
+    let du = pm.u - P.u;
+    if (du > 0.5) du -= 1; else if (du < -0.5) du += 1;   // vuelta (wrap, camino corto)
+    // corrección fuerte si hay mucha deriva (choque), suave si va fino.
+    // NO re-normalizamos u a [0,1): el host usa la misma convención (la parrilla
+    // está en u negativa, detrás de la meta); trackFrame() ya hace el módulo.
+    const kBig = Math.abs(du) > 0.02 ? 0.5 : 0.12;
+    P.u += du * kBig;
+    P.lateral += (pm.lat - P.lateral) * (Math.abs(pm.lat - P.lateral) > 4 ? 0.5 : 0.12);
+    P.lap = pm.l;   // la vuelta la cuenta el host
+  }
+
+  // Coloca UN solo kart desde su u/lateral (igual que _placeRacers, para el
+  // propio kart del invitado que se mueve por predicción).
+  _placeOne(P) {
+    const WALL = ROAD_HALF + 1.2;
+    P.lateral = Math.max(-WALL, Math.min(WALL, P.lateral));
+    const pf = trackFrame(P.u);
+    const px = pf.pos.x + pf.normal.x * P.lateral;
+    const pz = pf.pos.z + pf.normal.z * P.lateral;
+    P.kart.group.position.set(px, pf.pos.y + this._airHeight(P.air), pz);
+    const yaw = Math.atan2(pf.tangent.x, pf.tangent.z);
+    P.kart.group.rotation.y = yaw + (P.steerYaw || 0) + (P.playerSpin > 0 ? (P.playerSpinAngle || 0) : 0);
+    P.kart.group.rotation.z = P.heading;
+    let scl = P.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
+    if (P.shrink > 0) scl *= 0.5;
+    P.kart.group.scale.setScalar(scl);
+    P.kart.wheels.forEach((w, i) => {
+      w.rotation.x += P.speed * 0.03;
+      if (i < 2) w.rotation.y = P.wheelSteer || 0;
+    });
+    P.pos = pf;
+    P.xz = { x: px, z: pz };
+    P.progress = (P.lap - 1) + P.u;
+  }
+
   _loop(ts) {
     if (!this.running) return;
     const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
@@ -2410,6 +2728,20 @@ class Race {
     this.update(dt);
 
     const renderer = this.renderer;
+
+    // Online: una sola vista a pantalla completa (la del jugador local).
+    if (this.net) {
+      const P = this.players[this.net.localIndex];
+      const W = window.innerWidth, H = window.innerHeight;
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, W, H);
+      P.camera.aspect = W / H;
+      P.camera.updateProjectionMatrix();
+      renderer.render(this.scene, P.camera);
+      requestAnimationFrame(this._loop);
+      return;
+    }
+
     renderer.setScissorTest(this.players.length > 1);
     for (const P of this.players) {
       const vp = this._viewportFor(P.index, window.innerWidth, window.innerHeight);
@@ -2424,6 +2756,9 @@ class Race {
   }
 
   update(dt) {
+    // Invitado online: no simula; solo refleja el estado que manda el host.
+    if (this.net && this.net.role === "guest") { this._netGuestUpdate(dt); return; }
+
     this.phaseTime += dt;
 
     if (this.phase !== "racing" && this.phase !== "finished") {
@@ -2440,7 +2775,7 @@ class Race {
       if (!P.finished) {
         this._updatePlayer(P, dt);
         // usar el poder en mano, detectando el flanco de pulsación
-        const useKey = this._pressed(P.inputMap.use);
+        const useKey = this._readInput(P).use;
         if (useKey && !P._usePrev) this._useItem(P);
         P._usePrev = useKey;
       } else {
@@ -2680,10 +3015,8 @@ class Race {
     }
     if (P.retenCd > 0) P.retenCd -= dt;
 
-    const accel = this._pressed(P.inputMap.accel);
-    const brake = this._pressed(P.inputMap.brake);
-    const left = this._pressed(P.inputMap.left);
-    const right = this._pressed(P.inputMap.right);
+    const inp = this._readInput(P);
+    const accel = inp.accel, brake = inp.brake, left = inp.left, right = inp.right;
     const boosting = P.boost > 0 || P.star > 0;
     let maxSpeed = MAX_SPEED;
     if (boosting) maxSpeed = MAX_SPEED * 1.5;
@@ -2752,6 +3085,9 @@ class Race {
     P.u += (P.speed * dt) / TRACK_LENGTH;
     if (P.u >= 1) {
       P.u -= 1;
+      // El invitado prediciendo su kart NO cuenta vueltas ni cruza meta: eso lo
+      // decide el host (autoritativo) y llega por snapshot.
+      if (this._predicting) { P._lastU = P.u; return; }
       P.lap += 1;
       if (P.lap > this.totalLaps) {
         P.finished = true;
@@ -2760,8 +3096,15 @@ class Race {
         P.finishOrder = ++this._finishSeq;
         this._setMessage("¡META!", P);
         setTimeout(() => { if (P.finished) this._setMessage("", P); }, 1200);
-        // la carrera termina (resultados) cuando TODOS los humanos cruzaron
-        if (this.players.every((q) => q.finished)) {
+        if (this.net) {
+          // Online: cada quien ve sus resultados al cruzar SU meta; el host
+          // sigue simulando para los que aún corren (no detiene la partida).
+          if (P === this.players[this.net.localIndex] && !this._resultsShown) {
+            this._resultsShown = true;
+            this._showResults();
+          }
+        } else if (this.players.every((q) => q.finished)) {
+          // Offline: los resultados salen cuando TODOS los humanos cruzaron.
           this.finished = true;
           this.phase = "finished";
           this._showResults();

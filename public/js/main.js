@@ -9,6 +9,8 @@ const screens = {
   race: document.getElementById("screen-race"),
   standings: document.getElementById("screen-standings"),
   champion: document.getElementById("screen-champion"),
+  online: document.getElementById("screen-online"),
+  lobby: document.getElementById("screen-lobby"),
 };
 
 let state = "title";
@@ -628,6 +630,25 @@ function renderModeSelect() {
   });
 }
 
+// Elige un modo: 0 = 1 jugador, 1 = 2 jugadores (pantalla dividida), 2 = ONLINE.
+function chooseMode(i) {
+  modeIndex = i;
+  renderModeSelect();
+  if (i === 2) {
+    track("mode_select", { players: "online" });
+    if (window.Online) window.Online.enter();
+    return;
+  }
+  numPlayers = i === 1 ? 2 : 1;
+  track("mode_select", { players: numPlayers });
+  startCharSelect();
+}
+
+// Clic/tap directo en una caja de modo (más cómodo en celular que el d-pad).
+document.querySelectorAll("#screen-mode .mode-box").forEach((box, i) => {
+  box.addEventListener("click", () => chooseMode(i));
+});
+
 // ---------- CHARACTER SELECT ----------
 const charGrid = document.getElementById("char-grid");
 CHARACTERS.forEach((c, i) => {
@@ -951,6 +972,10 @@ function navAction(code) {
 }
 
 window.addEventListener("keydown", (e) => {
+  // Si se está escribiendo en un campo (p.ej. el código de sala online), el
+  // teclado es para el texto, no para navegar el juego.
+  const tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
   if (e.code === "KeyM") { toggleMusic(); return; } // tecla M: pausar/activar música
   const act = navAction(e.code);
   switch (state) {
@@ -963,13 +988,9 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "mode":
-      if (act === "left") { modeIndex = 0; renderModeSelect(); }
-      if (act === "right") { modeIndex = 1; renderModeSelect(); }
-      if (act === "ok") {
-        numPlayers = modeIndex === 1 ? 2 : 1;
-        track("mode_select", { players: numPlayers });
-        startCharSelect();
-      }
+      if (act === "left") { modeIndex = Math.max(0, modeIndex - 1); renderModeSelect(); }
+      if (act === "right") { modeIndex = Math.min(2, modeIndex + 1); renderModeSelect(); }
+      if (act === "ok") chooseMode(modeIndex);
       if (act === "back") showScreen("title");
       break;
 
@@ -1011,6 +1032,8 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "race":
+      // Carrera online: la maneja OnlineRace (su propio teclado y vuelta a sala).
+      if (window.OnlineRace && window.OnlineRace.active) break;
       // tras la meta: ENTER/ESC/F pasan a la clasificación del Gran Premio
       if (currentRace && currentRace.finished && (act === "ok" || act === "back")) {
         currentRace.stop();
