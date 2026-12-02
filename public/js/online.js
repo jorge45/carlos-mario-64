@@ -86,6 +86,17 @@
     }
   }
 
+  // Envío en TIEMPO REAL (snapshots del host / input del invitado): si el socket
+  // está congestionado (red celular lenta), NO encolamos más mensajes. Encolar
+  // solo acumula retraso: el juego se ve "trabado" y luego pega un salto. Es mejor
+  // descartar ese frame y mandar el siguiente estado, ya más fresco, cuando el
+  // buffer se vacíe. bufferedAmount = bytes aún sin salir del navegador.
+  function sendRealtime(obj) {
+    if (!ws || ws.readyState !== 1) return;
+    if (ws.bufferedAmount > 16384) return;   // ~16 KB atascados => saltar este envío
+    try { ws.send(JSON.stringify(obj)); } catch (_) {}
+  }
+
   function handle(msg) {
     switch (msg.t) {
       case "welcome":
@@ -211,6 +222,8 @@
   function pickChar(id) {
     myChar = id;
     send({ t: "pick", char: id });
+    // suena la voz del personaje al elegirlo (igual que en la selección local)
+    if (window.playCharVoice) window.playCharVoice(id);
     renderLobby();
   }
 
@@ -464,11 +477,11 @@
       stopTimers();
       if (isHostFlag) {
         snapTimer = setInterval(() => {
-          if (raceActive && netRace) send({ t: "state", s: netRace.netSnapshot() });
+          if (raceActive && netRace) sendRealtime({ t: "state", s: netRace.netSnapshot() });
         }, 40);
       } else {
         inputTimer = setInterval(() => {
-          if (raceActive && netRace) send({ t: "input", keys: netRace.netLocalInput() });
+          if (raceActive && netRace) sendRealtime({ t: "input", keys: netRace.netLocalInput() });
         }, 50);
       }
       wireRaceKeys();

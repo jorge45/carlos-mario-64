@@ -2495,12 +2495,21 @@ class Race {
       return [r2(g.position.x), r2(g.position.y), r2(g.position.z),
               r3(g.rotation.y), r3(g.rotation.z), r2(g.scale.x), r3(prog)];
     });
-    const p = this.players.map((P) => ({
-      u: r3(P.u), lat: r2(P.lateral), l: P.lap, f: P.finished ? 1 : 0, fo: P.finishOrder || 0,
-      h: P.heldPower ? P.heldPower.id : null,
-      bo: r2(P.boost || 0), st: r2(P.star || 0), sl: r2(P.slow || 0), sh: r2(P.shrink || 0),
-      sp: r2(P.playerSpin || 0), rt: P.reten ? r2(Math.max(0, P.reten.dur - P.reten.t)) : 0,
-    }));
+    // Solo u/lat/l van siempre; el resto se OMITE cuando está en su valor por
+    // defecto (0 / false / null). Así cada snapshot pesa mucho menos en la red
+    // (menos bytes = menos cola en celular). El invitado ya los lee con `|| 0`.
+    const p = this.players.map((P) => {
+      const o = { u: r3(P.u), lat: r2(P.lateral), l: P.lap };
+      if (P.finished) { o.f = 1; o.fo = P.finishOrder || 0; }
+      if (P.heldPower) o.h = P.heldPower.id;
+      if (P.boost) o.bo = r2(P.boost);
+      if (P.star) o.st = r2(P.star);
+      if (P.slow) o.sl = r2(P.slow);
+      if (P.shrink) o.sh = r2(P.shrink);
+      if (P.playerSpin) o.sp = r2(P.playerSpin);
+      if (P.reten) { const rt = r2(Math.max(0, P.reten.dur - P.reten.t)); if (rt > 0) o.rt = rt; }
+      return o;
+    });
     const ph = this.phase === "racing" ? 1 : (this.phase === "finished" ? 2 : 0);
     const ev = this._netEvents && this._netEvents.length ? this._netEvents : null;
     this._netEvents = [];
@@ -2558,9 +2567,14 @@ class Race {
     const predictOwn = s.ph >= 1 && !(s.p[li] && s.p[li].f);
 
     // ---- Los DEMÁS corredores: interpolación entre los dos últimos snapshots ----
-    const iv = this._snapInterval || 50;
+    // iv = cada cuánto llega un snapshot (acotado a un rango sano para que un
+    // pico de la red no lo dispare y deje todo en cámara lenta).
+    const iv = Math.max(30, Math.min(120, this._snapInterval || 45));
     let alpha = (performance.now() - this._snapCurT) / iv;
-    if (alpha < 0) alpha = 0; else if (alpha > 1) alpha = 1;
+    // Permitimos EXTRAPOLAR un poco más allá de 1: si un snapshot llega tarde,
+    // los demás karts siguen avanzando en su misma dirección (se ven fluidos) en
+    // vez de congelarse y luego pegar un salto. Al llegar el siguiente, continúa.
+    if (alpha < 0) alpha = 0; else if (alpha > 1.5) alpha = 1.5;
     const lerp = (x, y) => x + (y - x) * alpha;
     this.racers.forEach((rc, i) => {
       if (i === li && predictOwn) return;     // el propio kart se predice aparte
@@ -2579,7 +2593,7 @@ class Race {
     // ---- HUD / estado de todos los jugadores (vuelta, poder, terminado) ----
     s.p.forEach((pm, i) => {
       const P = this.players[i]; if (!P) return;
-      P.lap = pm.l; P.finished = !!pm.f; P.finishOrder = pm.fo;
+      P.lap = pm.l; P.finished = !!pm.f; P.finishOrder = pm.fo || 0;
       const heldId = pm.h || null;
       if (((P.heldPower && P.heldPower.id) || null) !== heldId) {
         P.heldPower = heldId ? POWERS.find((x) => x.id === heldId) : null;

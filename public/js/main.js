@@ -624,6 +624,8 @@ function playCharVoice(id) {
   a.play().catch(() => {});
   currentVoice = a;
 }
+window.playCharVoice = playCharVoice;
+window.stopCharVoice = stopCharVoice;
 
 function showScreen(name) {
   Object.values(screens).forEach((s) => s.classList.remove("active"));
