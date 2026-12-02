@@ -203,7 +203,7 @@ function ensureSfx() {
       .then((ab) => sfxCtx.decodeAudioData(ab, (b) => { bumpBuffer = b; }))
       .catch(() => {});
     loadCrashBuffers();   // carga los clips de choque A/B una sola vez
-    loadOneShots();       // carga rayo / rempálago / inicio como buffers
+    loadOneShots();       // carga rayo / rempálago / inicio / retén como buffers
   }
   if (sfxCtx.state === "suspended") sfxCtx.resume();
   return sfxCtx;
@@ -218,6 +218,7 @@ const sfxOneShots = {
   rayo:      { url: "sonidos/rayo.mp3",      vol: 0.9,  buffer: null, loading: false },
   rempalago: { url: "sonidos/rempalago.mp3", vol: 1.0,  buffer: null, loading: false },
   inicio:    { url: "sonidos/inicio.mp3",    vol: 0.95, buffer: null, loading: false },
+  reten:     { url: "sonidos/reten.mp3",     vol: 1.0,  buffer: null, loading: false },
 };
 function loadOneShots() {
   if (!sfxCtx) return;
@@ -430,13 +431,33 @@ function playRempalago() {
 window.playRempalago = playRempalago;
 
 // Retén de la patria: el audio del policía que te "retiene" unos segundos.
+// Igual que las voces y los demás clips: por WebAudio (fiable en celular/online),
+// con el <audio> HTML solo de respaldo. Como el retén se puede CORTAR antes de
+// tiempo (terminar la carrera, salir del retén), guardamos el nodo para pararlo.
 const retenSound = new Audio("sonidos/reten.mp3?v=42");
 retenSound.preload = "auto";
 retenSound.volume = 1.0;
+let retenSrc = null;   // nodo WebAudio en curso (si sonó por ahí)
 function playReten() {
-  try { retenSound.currentTime = 0; retenSound.play().catch(() => {}); } catch (e) {}
+  stopReten();
+  const ctx = (typeof ensureSfx === "function") ? ensureSfx() : null;
+  const s = sfxOneShots.reten;
+  if (ctx && s && s.buffer) {              // camino fiable: WebAudio
+    const src = ctx.createBufferSource();
+    src.buffer = s.buffer;
+    const g = ctx.createGain();
+    g.gain.value = s.vol;
+    src.connect(g).connect(ctx.destination);
+    src.onended = () => { if (retenSrc === src) retenSrc = null; };
+    src.start();
+    retenSrc = src;
+    return;
+  }
+  if (typeof loadOneShots === "function") loadOneShots();   // deja el buffer listo
+  try { retenSound.currentTime = 0; retenSound.play().catch(() => {}); } catch (e) {}  // respaldo
 }
 function stopReten() {
+  if (retenSrc) { try { retenSrc.stop(); } catch (_) {} retenSrc = null; }
   try { retenSound.pause(); retenSound.currentTime = 0; } catch (e) {}
 }
 window.playReten = playReten;
