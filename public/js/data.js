@@ -11,6 +11,8 @@ const CHARACTERS = [
   { id: "presi",       name: "EL PRESI",     photo: "assets/characters/presi.png",       color: "#f1c40f" },
   { id: "uribito",     name: "EL URIBITO",   photo: "assets/characters/uribito.png",     color: "#273c75" },
   { id: "gallo",       name: "EL GALLO",     photo: "assets/characters/gallo.png",       color: "#c0392b" },
+  { id: "epacolombia", name: "EPA COLOMBIA", photo: "assets/characters/epacolombia.png", color: "#fdcb6e" },
+  { id: "cevichica",   name: "CEVICHICA",    photo: "assets/characters/cevichica.png",   color: "#27ae60" },
 ];
 
 // Poderes que entrega la caja mágica (Aguardiente Amarillo)

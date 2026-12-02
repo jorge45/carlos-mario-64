@@ -9,6 +9,7 @@ const OFFROAD_MAX = MAX_SPEED * 0.45;
 const OFFROAD_DECEL = 70;
 const STEER = 16;            // desplazamiento lateral por seg a velocidad máxima
 const CENTRIFUGAL = 28;      // deriva muy leve hacia afuera (no "guía" el carro; el volante manda)
+const FIELD_SIZE = 8;        // corredores en pista SIEMPRE (jugadores + rivales), pase lo que pase
 
 class Race {
   // characters: un personaje (1 jugador) o un array de personajes (pantalla dividida)
@@ -1534,9 +1535,9 @@ class Race {
       };
     });
 
-    // Rivales: completan la parrilla hasta 8 corredores en total
+    // Rivales: completan la parrilla hasta FIELD_SIZE corredores en total
     const rivals = CHARACTERS.filter((c) => !playerIds.includes(c.id))
-      .slice(0, Math.max(0, 8 - this.players.length));
+      .slice(0, Math.max(0, FIELD_SIZE - this.players.length));
     this.rivals = rivals.map((c) => {
       const kart = this._makeBalineraKart(c);
       this.scene.add(kart.group);
@@ -2283,7 +2284,7 @@ class Race {
     }
     this.miniBounds = { minX, maxX, minZ, maxZ };
 
-    const total = CHARACTERS.length; // 8 marcos de posición
+    const total = FIELD_SIZE; // 8 marcos de posición (tantos como corredores en pista)
     for (const P of this.players) {
       const view = document.createElement("div");
       view.className = "hud-view p" + (P.index + 1);
@@ -3286,6 +3287,11 @@ class Race {
       r.kart.group.scale.setScalar(scl);
       for (const w of r.kart.wheels) w.rotation.x += r.speed * 0.03;
       r.xz = { x, z };
+      // Progreso del rival SIEMPRE definido (también en la parrilla/intro, antes
+      // de que corra _updateRivals): si no, en la salida su progreso es undefined
+      // (se lee como 0) y la posición inicial del jugador sale mal y cambia al
+      // arrancar. Con esto la posición de salida es estable y la real de la parrilla.
+      r.progress = r.laps + r.u;
     }
   }
 
