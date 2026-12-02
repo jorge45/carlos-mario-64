@@ -8,6 +8,9 @@ const CHARACTERS = [
   { id: "elnuevorey",  name: "EL NUEVO REY", photo: "assets/characters/elnuevorey.png",  color: "#8e44ad" },
   { id: "westcol",     name: "WESTCOL",      photo: "assets/characters/westcol.png",     color: "#00b894" },
   { id: "octaviomesa", name: "OCTAVIO MESA", photo: "assets/characters/octaviomesa.png", color: "#dfe6e9" },
+  { id: "presi",       name: "EL PRESI",     photo: "assets/characters/presi.png",       color: "#f1c40f" },
+  { id: "uribito",     name: "EL URIBITO",   photo: "assets/characters/uribito.png",     color: "#273c75" },
+  { id: "gallo",       name: "EL GALLO",     photo: "assets/characters/gallo.png",       color: "#c0392b" },
 ];
 
 // Poderes que entrega la caja mágica (Aguardiente Amarillo)
