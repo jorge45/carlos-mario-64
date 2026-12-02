@@ -116,16 +116,30 @@ function gpRanking() {
     .sort((a, b) => b.points - a.points);
 }
 
-// ---------- MÚSICA DE FONDO: cada mundo con su propia canción ----------
-// Índice del array = mundo (0,1,2). Si un mundo no tiene su propia pista, se
-// usa la de Octavio Mesa como respaldo.
-const WORLD_MUSIC = [
-  encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"), // Mundo 1
-  "sonidos/mundo2_full.mp3",                                     // Mundo 2
-  "sonidos/mundo3_full.mp3",                                     // Mundo 3
-  "sonidos/mundo4_full.mp3",                                     // Mundo 4 (Navidad)
+// ---------- MÚSICA DE FONDO: pool aleatorio ----------
+// Ya NO va una canción fija por mundo: en cada carrera se elige una al azar de
+// todo el repertorio para que no suene siempre lo mismo. Se evita repetir la
+// que acaba de sonar.
+const MUSIC_POOL = [
+  encodeURI("sonidos/LA PELEA CON EL DIABLO-OCTAVIO MEZA.mp3"),
+  "sonidos/mundo2_full.mp3",
+  "sonidos/mundo3_full.mp3",
+  "sonidos/mundo4_full.mp3",
+  "sonidos/extra1.mp3",
+  "sonidos/extra2.mp3",
+  "sonidos/extra3.mp3",
+  "sonidos/extra4.mp3",
 ];
-const bgMusic = new Audio(WORLD_MUSIC[0]);
+let lastMusicSrc = null; // última pista elegida (para no repetirla de seguido)
+// Devuelve una pista al azar del pool, distinta de la anterior si se puede.
+function pickRandomMusic() {
+  const opciones = MUSIC_POOL.filter((s) => s !== lastMusicSrc);
+  const lista = opciones.length ? opciones : MUSIC_POOL;
+  const src = lista[(Math.random() * lista.length) | 0];
+  lastMusicSrc = src;
+  return src;
+}
+const bgMusic = new Audio(MUSIC_POOL[0]);
 bgMusic.loop = true;
 bgMusic.preload = "auto";
 bgMusic.volume = 0.5;
@@ -137,16 +151,16 @@ const musicBtn = document.getElementById("music-toggle");
 // van un poco más bajos para que no tapen los efectos y las voces.
 const WORLD_MUSIC_VOL = [0.5, 0.3, 0.3, 0.5];
 
-// Cambia la canción según el mundo (0..3). Si ya suena esa pista, no la reinicia.
-function setMusicForWorld(worldIndex) {
-  const src = WORLD_MUSIC[worldIndex] || WORLD_MUSIC[0];
+// Elige una canción AL AZAR para la carrera. El worldIndex ya no decide la
+// pista, solo el volumen (mundos 2 y 3 van más bajos para no tapar efectos).
+// En ONLINE el host pasa `forcedSrc` para que TODA la sala oiga la misma
+// canción (el invitado no elige al azar, usa la que manda el host).
+function setMusicForWorld(worldIndex, forcedSrc) {
+  const src = forcedSrc || pickRandomMusic();
+  lastMusicSrc = src;
   bgMusic.volume = WORLD_MUSIC_VOL[worldIndex] ?? 0.5;
-  // src del Audio es absoluto; comparamos por el final de la ruta
-  const already = bgMusic.src && decodeURI(bgMusic.src).endsWith(decodeURI(src));
-  if (!already) {
-    bgMusic.src = src;
-    bgMusic.load();
-  }
+  bgMusic.src = src;
+  bgMusic.load();
 }
 
 function updateMusicBtn() {

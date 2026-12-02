@@ -166,7 +166,7 @@ export class RelayRoom extends DurableObject {
       const st = this._state(ws);
       if (st.role !== "player" || this._hostSocket() !== ws) return;
       this._broadcastToPlayers({ t: "start", seed: msg.seed, world: msg.world,
-        cup: msg.cup, roster: msg.roster }, ws);
+        cup: msg.cup, roster: msg.roster, music: msg.music }, ws);
       return;
     }
 

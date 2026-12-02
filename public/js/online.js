@@ -270,7 +270,9 @@
     champPoints = {};
     champIdx = 0;
     const seed = (Math.random() * 1e9) | 0;
-    const payload = { t: "start", seed, world: GP_WORLDS[0], cup: 0, roster };
+    // El host elige la canción y la manda: así toda la sala oye la misma.
+    const music = pickRandomMusic();
+    const payload = { t: "start", seed, world: GP_WORLDS[0], cup: 0, roster, music };
     send(payload);
     beginRace(payload);     // el host también arranca su propia carrera
   }
@@ -279,7 +281,7 @@
   function beginRace(cfg) {
     if (window.OnlineRace && window.OnlineRace.begin) {
       window.OnlineRace.begin({
-        seed: cfg.seed, world: cfg.world, cup: cfg.cup,
+        seed: cfg.seed, world: cfg.world, cup: cfg.cup, music: cfg.music,
         roster: cfg.roster || roster, myPid, isHost,
         send, // para que la carrera mande input/estado por el mismo socket
       });
@@ -455,7 +457,7 @@
       window.__netRace = netRace;   // referencia para depurar en consola
       hideLoading();
 
-      setMusicForWorld(cfg.world || 0);
+      setMusicForWorld(cfg.world || 0, cfg.music);  // misma canción que el host
       startMusic();
 
       // Host: envía snapshots. Invitado: envía su input.
@@ -524,8 +526,9 @@
     champIdx++;
     const world = GP_WORLDS[champIdx] || 0;
     const seed = (Math.random() * 1e9) | 0;
-    send({ t: "start", seed, world, cup: 0, roster });
-    beginRace({ seed, world, cup: 0, roster });
+    const music = pickRandomMusic();   // misma canción para toda la sala
+    send({ t: "start", seed, world, cup: 0, roster, music });
+    beginRace({ seed, world, cup: 0, roster, music });
   }
 
   // Pinta la clasificación o el campeón (host e invitados) con los puntos del host.

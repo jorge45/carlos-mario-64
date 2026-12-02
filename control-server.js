@@ -347,7 +347,7 @@ function handleMessage(client, raw) {
   if (msg.t === "start") {
     if (client.role !== "player" || hostSocket(client.room) !== client) return;
     broadcastToPlayers(client.room,
-      { t: "start", seed: msg.seed, world: msg.world, cup: msg.cup, roster: msg.roster }, client);
+      { t: "start", seed: msg.seed, world: msg.world, cup: msg.cup, roster: msg.roster, music: msg.music }, client);
     return;
   }
 
