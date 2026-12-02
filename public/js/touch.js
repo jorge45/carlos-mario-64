@@ -1,13 +1,17 @@
 // =============================================================================
 //  Controles táctiles — jugar DIRECTAMENTE en el celular
 //  -----------------------------------------------------------
-//  Pinta botones en pantalla (D-pad + A + B) solo en dispositivos táctiles y,
-//  al tocarlos, emite las MISMAS teclas sintéticas que el juego ya entiende
-//  (igual que remote.js, pero sin servidor ni WebSocket: todo en el celular).
+//  Pinta un JOYSTICK analógico (base + perilla) + botones A y B solo en
+//  dispositivos táctiles y, al moverlos, emite las MISMAS teclas sintéticas
+//  que el juego ya entiende (igual que remote.js, pero sin servidor: todo en
+//  el celular).
 //
-//  - En menús:  flechas = moverse, A = ENTER (confirmar), B = ESC (volver).
-//  - En carrera (Jugador 1): A/↑ = acelerar, ↓ = frenar, ←/→ = girar,
-//                            B = derrape / usar poder.
+//  - En menús:  joystick = moverse, A = ENTER (confirmar), B = ESC (volver).
+//  - En carrera (Jugador 1): joystick ←/→ = girar, ↑ = acelerar, ↓ = frenar,
+//                            A = acelerar, B = derrape / usar poder.
+//
+//  El joystick convierte su inclinación en las teclas de flecha de siempre:
+//  mientras está inclinado a la derecha mantiene "ArrowRight" pulsada, etc.
 // =============================================================================
 
 (function () {
@@ -129,16 +133,40 @@
       transition: transform .06s, background .06s;
     }
     #touch-pad .tbtn.pressed { background: rgba(255, 215, 0, 0.55); transform: scale(0.92); }
-    #touch-pad .dir { width: 15vmin; height: 15vmin; font-size: 7vmin; }
     #touch-pad .act { width: 17vmin; height: 17vmin; font-size: 5.2vmin; border-radius: 50%; }
-    /* D-pad abajo-izquierda */
-    #t-up    { left: 17vmin; bottom: 34vmin; }
-    #t-down  { left: 17vmin; bottom: 4vmin; }
-    #t-left  { left: 3vmin;  bottom: 19vmin; }
-    #t-right { left: 31vmin; bottom: 19vmin; }
     /* A / B abajo-derecha */
     #t-a { right: 4vmin;  bottom: 8vmin;  background: rgba(40, 170, 90, 0.5); }
     #t-b { right: 22vmin; bottom: 22vmin; background: rgba(200, 60, 60, 0.5); }
+
+    /* ---- Joystick abajo-izquierda ---- */
+    #t-stick {
+      position: absolute; pointer-events: auto;
+      left: 3vmin; bottom: 4vmin;
+      width: 34vmin; height: 34vmin;
+      border-radius: 50%;
+      background: rgba(20, 20, 30, 0.34);
+      border: 2px solid rgba(255, 255, 255, 0.45);
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+      backdrop-filter: blur(2px);
+      touch-action: none;
+    }
+    #t-stick .knob {
+      position: absolute; left: 50%; top: 50%;
+      width: 15vmin; height: 15vmin; margin: -7.5vmin 0 0 -7.5vmin;
+      border-radius: 50%;
+      background: rgba(255, 255, 255, 0.28);
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+      transition: background .06s;
+      will-change: transform;
+      /* Que TODO el táctil caiga en la base (que sí tiene touch-action:none),
+         si no, el navegador toma el arrastre sobre la perilla como scroll y
+         cancela el puntero: el joystick no se movería. */
+      pointer-events: none;
+      touch-action: none;
+    }
+    #t-stick.active .knob { background: rgba(255, 215, 0, 0.5); }
+
     @media (orientation: portrait) {
       #touch-pad { display: block; }
     }
@@ -148,17 +176,95 @@
   const pad = document.createElement("div");
   pad.id = "touch-pad";
   pad.innerHTML = `
-    <div class="tbtn dir" id="t-up"    data-btn="UP">▲</div>
-    <div class="tbtn dir" id="t-down"  data-btn="DOWN">▼</div>
-    <div class="tbtn dir" id="t-left"  data-btn="LEFT">◀</div>
-    <div class="tbtn dir" id="t-right" data-btn="RIGHT">▶</div>
+    <div id="t-stick"><div class="knob"></div></div>
     <div class="tbtn act" id="t-a" data-btn="A">A</div>
     <div class="tbtn act" id="t-b" data-btn="B">B</div>
   `;
 
+  // =========================================================================
+  //  Joystick: traduce la inclinación a teclas de flecha (LEFT/RIGHT/UP/DOWN)
+  // =========================================================================
+  function setupStick(stickEl) {
+    const knob = stickEl.querySelector(".knob");
+    let pointerId = null;
+    let cx = 0, cy = 0, radius = 0;
+    // Direcciones de flecha actualmente "pulsadas" por el joystick.
+    const held = { LEFT: false, RIGHT: false, UP: false, DOWN: false };
+
+    // Umbral (fracción del radio) para activar cada eje. Zona muerta central.
+    const DEAD = 0.34;
+
+    function apply(dx, dy) {
+      const want = {
+        RIGHT: dx > DEAD,
+        LEFT: dx < -DEAD,
+        UP: dy < -DEAD,     // y hacia arriba es negativo
+        DOWN: dy > DEAD,
+      };
+      for (const dir of ["LEFT", "RIGHT", "UP", "DOWN"]) {
+        if (want[dir] && !held[dir]) { held[dir] = true; pressButton(dir); }
+        else if (!want[dir] && held[dir]) { held[dir] = false; releaseButton(dir); }
+      }
+    }
+
+    function releaseAll() {
+      for (const dir of ["LEFT", "RIGHT", "UP", "DOWN"]) {
+        if (held[dir]) { held[dir] = false; releaseButton(dir); }
+      }
+    }
+
+    function moveKnob(nx, ny) {
+      // nx, ny normalizados [-1, 1]
+      const kx = nx * (radius * 0.6);
+      const ky = ny * (radius * 0.6);
+      knob.style.transform = `translate(${kx}px, ${ky}px)`;
+    }
+
+    function onDown(e) {
+      if (pointerId !== null) return;
+      pointerId = e.pointerId;
+      stickEl.classList.add("active");
+      const r = stickEl.getBoundingClientRect();
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+      radius = r.width / 2;
+      stickEl.setPointerCapture(pointerId);
+      onMove(e);
+      e.preventDefault();
+    }
+
+    function onMove(e) {
+      if (e.pointerId !== pointerId) return;
+      let dx = (e.clientX - cx) / radius;
+      let dy = (e.clientY - cy) / radius;
+      // Limitar la perilla al borde del joystick.
+      const mag = Math.hypot(dx, dy);
+      if (mag > 1) { dx /= mag; dy /= mag; }
+      moveKnob(dx, dy);
+      apply(dx, dy);
+      e.preventDefault();
+    }
+
+    function onUp(e) {
+      if (e && e.pointerId !== pointerId) return;
+      pointerId = null;
+      stickEl.classList.remove("active");
+      knob.style.transform = "translate(0px, 0px)";
+      releaseAll();
+      if (e) e.preventDefault();
+    }
+
+    stickEl.addEventListener("pointerdown", onDown);
+    stickEl.addEventListener("pointermove", onMove);
+    stickEl.addEventListener("pointerup", onUp);
+    stickEl.addEventListener("pointercancel", onUp);
+    stickEl.addEventListener("contextmenu", (e) => e.preventDefault());
+  }
+
   function attach() {
     if (!document.body) return;
     document.body.appendChild(pad);
+    setupStick(pad.querySelector("#t-stick"));
     pad.querySelectorAll(".tbtn").forEach((el) => {
       const btn = el.dataset.btn;
       const down = (e) => {
