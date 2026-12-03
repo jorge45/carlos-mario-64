@@ -93,7 +93,12 @@
   // buffer se vacíe. bufferedAmount = bytes aún sin salir del navegador.
   function sendRealtime(obj) {
     if (!ws || ws.readyState !== 1) return;
-    if (ws.bufferedAmount > 16384) return;   // ~16 KB atascados => saltar este envío
+    // Umbral BAJO a propósito: cada snapshot pesa ~0,7 KB, así que 6 KB son ~8
+    // snapshots (~0,3 s) ya en cola. Pasado eso, seguir encolando solo acumula
+    // retraso: el juego se siente "lento" y da saltos. Mejor soltar este frame y
+    // mandar el siguiente estado, más fresco, cuando la cola baje. (Antes eran
+    // 16 KB ≈ casi 1 s de lag acumulado antes de reaccionar.)
+    if (ws.bufferedAmount > 6144) return;
     try { ws.send(JSON.stringify(obj)); } catch (_) {}
   }
 

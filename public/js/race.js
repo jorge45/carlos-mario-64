@@ -102,8 +102,17 @@ class Race {
 
   // ---------------- Three.js base ----------------
   _initThree() {
-    const renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    // En CELULAR el GPU es el cuello de botella (por eso "se traba al andar").
+    // Renderizar a 2× con antialias cuesta ~2,5× más píxeles que a 1,5× sin él.
+    // Bajamos ambos en móvil: mucho más fluido y casi no se nota en pantalla chica.
+    const isMobile = (window.matchMedia && window.matchMedia("(pointer: coarse)").matches) ||
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
+    const renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: !isMobile,
+      powerPreference: "high-performance",
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer = renderer;
 
@@ -2196,6 +2205,10 @@ class Race {
     P.shake = Math.max(P.shake, 0.35);
     P.playerSpin = Math.max(P.playerSpin || 0, spinDur);
     if (window.playBump) window.playBump();
+    // ONLINE: avisa YA al invitado golpeado para que SU predicción aplique el
+    // mismo frenazo al instante (sin esperar al snapshot). Así su carro no sigue
+    // de largo a toda velocidad para luego pegar un salto atrás al reconciliar.
+    this._netEmit({ k: "hit", i: P.index, s: spinDur });
     return true;
   }
 
@@ -2492,8 +2505,13 @@ class Race {
     const r = this.racers.map((rc) => {
       const g = rc.kart.group;
       const prog = rc.isPlayer ? (rc.progress || 0) : ((rc.laps || 0) + (rc.u || 0));
-      return [r2(g.position.x), r2(g.position.y), r2(g.position.z),
+      const base = [r2(g.position.x), r2(g.position.y), r2(g.position.z),
               r3(g.rotation.y), r3(g.rotation.z), r2(g.scale.x), r3(prog)];
+      // Si ya cruzó la meta, mandamos su ORDEN de llegada (8º elemento). Así el
+      // invitado congela su puesto en vez de seguir ordenándolo por "progreso"
+      // (que sigue creciendo mientras el carro sigue rodando tras terminar).
+      if (rc.finished) base.push(rc.finishOrder || 0);
+      return base;
     });
     // Solo u/lat/l van siempre; el resto se OMITE cuando está en su valor por
     // defecto (0 / false / null). Así cada snapshot pesa mucho menos en la red
@@ -2529,16 +2547,17 @@ class Race {
              fx: fx.length ? fx : null, over };
   }
 
-  // El invitado guarda los DOS últimos snapshots para interpolar a los demás
-  // corredores, y procesa los eventos de efecto una sola vez por snapshot.
+  // El invitado guarda un BUFFER de snapshots (con su hora de llegada) para
+  // reproducir a los demás corredores con un pequeño retardo fijo (ver
+  // _netGuestUpdate). Procesa los eventos de efecto una sola vez por snapshot.
   netApply(s) {
     const now = performance.now();
-    this._snapPrev = this._snapCur || s;
-    this._snapPrevT = this._snapCurT != null ? this._snapCurT : now;
-    this._snapCur = s;
-    this._snapCurT = now;
-    const gap = Math.max(16, now - this._snapPrevT);
-    this._snapInterval = this._snapInterval ? this._snapInterval * 0.7 + gap * 0.3 : gap;
+    const buf = this._snapBuf || (this._snapBuf = []);
+    buf.push({ r: now, s });
+    // Mantén ~0,6 s de historia (sobra para el buffer de reproducción); descarta
+    // lo más viejo pero deja siempre al menos 2 para poder interpolar.
+    while (buf.length > 2 && now - buf[0].r > 600) buf.shift();
+    if (buf.length > 24) buf.shift();     // tope duro de seguridad
     if (s.ev) for (const ev of s.ev) this._netPlayEvent(ev);
   }
 
@@ -2551,14 +2570,29 @@ class Race {
       if (fl) { fl.classList.remove("flash"); void fl.offsetWidth; fl.classList.add("flash"); }
     } else if (ev.k === "sfx" && ev.s && window[ev.s]) {
       window[ev.s]();
+    } else if (ev.k === "hit") {
+      // El host avisa que ME golpearon: aplico el frenazo a MI predicción local
+      // de inmediato, igual que lo hizo el host. Esto mantiene mi carro pegado a
+      // la posición autoritativa y evita el "salto" al reconciliar.
+      if (this.net && ev.i === this.net.localIndex) {
+        const P = this.players[ev.i];
+        if (P && !(P.star > 0)) {
+          P.speed *= 0.3;
+          P.shake = Math.max(P.shake || 0, 0.35);
+          P.playerSpin = Math.max(P.playerSpin || 0, ev.s || 1);
+        }
+      }
     }
   }
 
   // Un frame del invitado: PREDICE su propio kart al instante (física local) y
   // solo interpola a los demás corredores desde los snapshots del host.
   _netGuestUpdate(dt) {
-    const a = this._snapPrev, b = this._snapCur;
-    if (!b) return;
+    const buf = this._snapBuf;
+    if (!buf || !buf.length) return;
+    const now = performance.now();
+    const newest = buf[buf.length - 1];
+    const b = newest.s;                 // ÚLTIMO estado autoritativo (HUD, reconcile, fase)
     const s = b;
     const li = this.net.localIndex;
     const own = this.players[li];
@@ -2566,27 +2600,43 @@ class Race {
     // la meta, el host manda todo (karts en parrilla / crucero).
     const predictOwn = s.ph >= 1 && !(s.p[li] && s.p[li].f);
 
-    // ---- Los DEMÁS corredores: interpolación entre los dos últimos snapshots ----
-    // iv = cada cuánto llega un snapshot (acotado a un rango sano para que un
-    // pico de la red no lo dispare y deje todo en cámara lenta).
-    const iv = Math.max(30, Math.min(120, this._snapInterval || 45));
-    let alpha = (performance.now() - this._snapCurT) / iv;
-    // Permitimos EXTRAPOLAR un poco más allá de 1: si un snapshot llega tarde,
-    // los demás karts siguen avanzando en su misma dirección (se ven fluidos) en
-    // vez de congelarse y luego pegar un salto. Al llegar el siguiente, continúa.
-    if (alpha < 0) alpha = 0; else if (alpha > 1.5) alpha = 1.5;
+    // ---- BUFFER DE REPRODUCCIÓN para los DEMÁS corredores ----
+    // En vez de "seguir el último snapshot y extrapolar" (que al perder o retrasar
+    // un paquete se ve en CÁMARA LENTA), reproducimos con un retardo fijo: pintamos
+    // el estado de hace DELAY ms, interpolando SIEMPRE entre dos snapshots reales
+    // que lo rodean. Así los rivales van a velocidad CONSTANTE aunque la red llegue
+    // irregular; un snapshot perdido baja el detalle, no frena la escena.
+    const DELAY = 100;                  // ms de retardo (≈2-3 snapshots); invisible en rivales
+    let pt = now - DELAY;
+    if (pt < buf[0].r) pt = buf[0].r;
+    if (pt > newest.r) pt = newest.r;   // sin datos nuevos: se queda en el último (no extrapola)
+    let lo = buf[0], hi = buf[buf.length - 1];
+    for (let k = 0; k < buf.length - 1; k++) {
+      if (buf[k].r <= pt && buf[k + 1].r >= pt) { lo = buf[k]; hi = buf[k + 1]; break; }
+    }
+    const span = Math.max(1, hi.r - lo.r);
+    let alpha = (pt - lo.r) / span;
+    if (alpha < 0) alpha = 0; else if (alpha > 1) alpha = 1;
+    const a = lo.s, bi = hi.s;          // par de snapshots para la interpolación VISUAL
     const lerp = (x, y) => x + (y - x) * alpha;
     this.racers.forEach((rc, i) => {
       if (i === li && predictOwn) return;     // el propio kart se predice aparte
-      const da = (a && a.r[i]) || b.r[i];
-      const db = b.r[i]; if (!db) return;
+      const da = (a && a.r[i]) || bi.r[i];
+      const db = bi.r[i]; if (!db) return;
       const g = rc.kart.group;
       g.position.set(lerp(da[0], db[0]), lerp(da[1], db[1]), lerp(da[2], db[2]));
       g.rotation.y = this._lerpAngle(da[3], db[3], alpha);
       g.rotation.z = lerp(da[4], db[4]);
       g.scale.setScalar(lerp(da[5], db[5]));
       rc.xz = { x: g.position.x, z: g.position.z };
-      rc.progress = db[6];
+      // Progreso/llegada desde el ÚLTIMO snapshot (la tabla de posiciones va al día,
+      // aunque el carro se dibuje con el pequeño retardo de reproducción).
+      const latest = b.r[i] || db;
+      rc.progress = latest[6];
+      // 8º elemento = orden de llegada: el host dice que este corredor ya terminó.
+      // Con esto _rankOf congela su puesto (no se reordena mientras sigue rodando).
+      if (latest.length > 7) { rc.finished = true; rc.finishOrder = latest[7]; }
+      else { rc.finished = false; rc.finishOrder = 0; }
       for (const w of rc.kart.wheels) w.rotation.x += 0.25;
     });
 
@@ -2610,7 +2660,7 @@ class Race {
       this._predicting = false;
       if (own.playerSpin > 0) { own.playerSpin -= dt; own.playerSpinAngle = (own.playerSpinAngle || 0) + dt * 16; }
       else own.playerSpinAngle = 0;
-      this._reconcile(own, pm);               // corrige deriva (choques, ítems del host)
+      this._reconcile(own, pm, dt);           // corrige deriva (choques, ítems del host)
       this._placeOne(own);
     }
 
@@ -2646,10 +2696,11 @@ class Race {
     }
     this._lastPh = s.ph;
 
-    // Proyectiles/plátanos del host: interpolados para que vuelen suaves.
-    let fxList = b.fx || [];
-    if (a && a.fx && b.fx && a.fx.length === b.fx.length) {
-      fxList = b.fx.map((d, i) => {
+    // Proyectiles/plátanos del host: interpolados (con el mismo par retardado que
+    // los karts) para que vuelen suaves y acompañen a los corredores.
+    let fxList = bi.fx || [];
+    if (a && a.fx && bi.fx && a.fx.length === bi.fx.length) {
+      fxList = bi.fx.map((d, i) => {
         const e = a.fx[i];
         return [lerp(e[0], d[0]), lerp(e[1], d[1]), lerp(e[2], d[2]), d[3]];
       });
@@ -2677,8 +2728,12 @@ class Race {
   _netCamera(P) {
     if (!P) return;
     const g = P.kart.group.position;
-    const ry = P.kart.group.rotation.y;
-    const fx = Math.sin(ry), fz = Math.cos(ry);
+    // La cámara sigue la dirección de la PISTA (tangente), NO la rotación visual
+    // del kart. Clave durante un trompo: el carro gira en el sitio pero la cámara
+    // se queda detrás, igual que en el host; si no, orbitaría como un remolino.
+    let fx, fz;
+    if (P.pos && P.pos.tangent) { fx = P.pos.tangent.x; fz = P.pos.tangent.z; }
+    else { const ry = P.kart.group.rotation.y; fx = Math.sin(ry); fz = Math.cos(ry); }
     const back = 11, height = 6, look = 14;
     const tp = new THREE.Vector3(g.x - fx * back, g.y + height, g.z - fz * back);
     const tl = new THREE.Vector3(g.x + fx * look, g.y + 2.2, g.z + fz * look);
@@ -2726,9 +2781,10 @@ class Race {
   // Reconcilia suavemente el kart predicho hacia la posición autoritativa del
   // host (en u/lateral). Normalmente es un ajuste mínimo; tras un choque o un
   // ítem del host, converge en unos frames (sin saltos bruscos).
-  _reconcile(P, pm) {
+  _reconcile(P, pm, dt) {
     if (!pm || pm.u == null) return;
     P.lap = pm.l;   // la vuelta la cuenta el host (autoritativo)
+    const k = Math.min(1, (dt || 0.016) * 5);            // ~0.2 s de acercamiento suave
     let du = pm.u - P.u;
     if (du > 0.5) du -= 1; else if (du < -0.5) du += 1;   // vuelta (wrap, camino corto)
     // ZONA MUERTA: bajo este umbral la diferencia es solo el retraso normal de la
@@ -2737,9 +2793,13 @@ class Race {
     // desincronizaciones grandes: un choque fuerte, un retén, un teletransporte.
     // (No re-normalizamos u a [0,1): el host usa la misma convención; trackFrame
     //  ya hace el módulo, y la parrilla está en u negativa detrás de la meta.)
-    if (Math.abs(du) > 0.05) P.u += du * 0.5;
+    const adu = Math.abs(du);
+    if (adu > 0.25) P.u += du;                 // teletransporte/desync enorme: iguala ya
+    else if (adu > 0.05) P.u += du * k;        // desfase real (golpe/ítem): GLIDE, sin salto
     const dlat = pm.lat - P.lateral;
-    if (Math.abs(dlat) > 3) P.lateral += dlat * 0.4;     // solo empujones laterales fuertes
+    const adl = Math.abs(dlat);
+    if (adl > 8) P.lateral += dlat;            // empujón lateral enorme: iguala
+    else if (adl > 3) P.lateral += dlat * k;   // empujón lateral fuerte: suave
   }
 
   // Coloca UN solo kart desde su u/lateral (igual que _placeRacers, para el
