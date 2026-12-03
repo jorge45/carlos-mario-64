@@ -181,8 +181,29 @@
     <div class="tbtn act" id="t-b" data-btn="B">B</div>
   `;
 
+  // Controladores registrados (stick + botones), para que las redes de
+  // seguridad globales (abajo) puedan soltar TODO ante blur/oculto/watchdog.
+  const stickCtls = [];           // [{ release, isActive }]
+  const btnPointers = new Map();  // pointerId -> { el, btn }  (botones A/B)
+
+  // Suelta absolutamente todo: evita teclas pegadas pase lo que pase.
+  function releaseEverything() {
+    for (const s of stickCtls) s.release();
+    btnPointers.forEach(({ el, btn }) => {
+      el.classList.remove("pressed");
+      releaseButton(btn);
+    });
+    btnPointers.clear();
+  }
+
   // =========================================================================
   //  Joystick: traduce la inclinación a teclas de flecha (LEFT/RIGHT/UP/DOWN)
+  //  -----------------------------------------------------------------------
+  //  Clave para que NO se quede pegado online: una vez que el dedo toca la
+  //  base, seguimos el movimiento y el "soltar" por WINDOW (no por el propio
+  //  elemento). Así, aunque el navegador pierda la captura o el pointerup caiga
+  //  sobre otro elemento (el canvas, el botón A…) por el lag del celular,
+  //  SIEMPRE nos enteramos de que el dedo se levantó y soltamos las flechas.
   // =========================================================================
   function setupStick(stickEl) {
     const knob = stickEl.querySelector(".knob");
@@ -207,7 +228,15 @@
       }
     }
 
-    function releaseAll() {
+    // Suelta el stick por completo (idempotente). Lo llama el propio soltar,
+    // las redes de seguridad globales y el watchdog.
+    function release() {
+      if (pointerId !== null) {
+        detachWindow();
+        pointerId = null;
+      }
+      stickEl.classList.remove("active");
+      knob.style.transform = "translate(0px, 0px)";
       for (const dir of ["LEFT", "RIGHT", "UP", "DOWN"]) {
         if (held[dir]) { held[dir] = false; releaseButton(dir); }
       }
@@ -220,19 +249,6 @@
       knob.style.transform = `translate(${kx}px, ${ky}px)`;
     }
 
-    function onDown(e) {
-      if (pointerId !== null) return;
-      pointerId = e.pointerId;
-      stickEl.classList.add("active");
-      const r = stickEl.getBoundingClientRect();
-      cx = r.left + r.width / 2;
-      cy = r.top + r.height / 2;
-      radius = r.width / 2;
-      stickEl.setPointerCapture(pointerId);
-      onMove(e);
-      e.preventDefault();
-    }
-
     function onMove(e) {
       if (e.pointerId !== pointerId) return;
       let dx = (e.clientX - cx) / radius;
@@ -242,49 +258,97 @@
       if (mag > 1) { dx /= mag; dy /= mag; }
       moveKnob(dx, dy);
       apply(dx, dy);
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
     }
 
     function onUp(e) {
-      if (e && e.pointerId !== pointerId) return;
-      pointerId = null;
-      stickEl.classList.remove("active");
-      knob.style.transform = "translate(0px, 0px)";
-      releaseAll();
-      if (e) e.preventDefault();
+      if (e.pointerId !== pointerId) return;
+      release();
+      if (e.cancelable) e.preventDefault();
+    }
+
+    // Mientras un dedo controla el stick, escuchamos el movimiento y el soltar
+    // en WINDOW: así no dependemos de la captura de puntero (poco fiable en
+    // iOS/Android bajo carga) ni de que el evento caiga sobre #t-stick.
+    function attachWindow() {
+      window.addEventListener("pointermove", onMove, { passive: false });
+      window.addEventListener("pointerup", onUp, { passive: false });
+      window.addEventListener("pointercancel", onUp, { passive: false });
+    }
+    function detachWindow() {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    }
+
+    function onDown(e) {
+      // Si llega un dedo nuevo a la base, reinicia (el anterior pudo "morir"
+      // por un pointercancel perdido). Así el stick nunca queda inservible.
+      if (pointerId !== null) release();
+      pointerId = e.pointerId;
+      stickEl.classList.add("active");
+      const r = stickEl.getBoundingClientRect();
+      cx = r.left + r.width / 2;
+      cy = r.top + r.height / 2;
+      radius = r.width / 2;
+      attachWindow();
+      onMove(e);
+      if (e.cancelable) e.preventDefault();
     }
 
     stickEl.addEventListener("pointerdown", onDown);
-    stickEl.addEventListener("pointermove", onMove);
-    stickEl.addEventListener("pointerup", onUp);
-    stickEl.addEventListener("pointercancel", onUp);
     stickEl.addEventListener("contextmenu", (e) => e.preventDefault());
+
+    stickCtls.push({ release, isActive: () => pointerId !== null });
   }
 
   function attach() {
     if (!document.body) return;
     document.body.appendChild(pad);
     setupStick(pad.querySelector("#t-stick"));
+
     pad.querySelectorAll(".tbtn").forEach((el) => {
       const btn = el.dataset.btn;
-      const down = (e) => {
-        e.preventDefault();
+      el.addEventListener("pointerdown", (e) => {
+        if (e.cancelable) e.preventDefault();
+        // Captura el puntero para que el deslizar leve del dedo no dispare un
+        // pointerleave y corte el acelerador a cada rato.
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        btnPointers.set(e.pointerId, { el, btn });
         el.classList.add("pressed");
         pressButton(btn);
-      };
-      const up = (e) => {
-        if (e) e.preventDefault();
-        el.classList.remove("pressed");
-        releaseButton(btn);
-      };
-      // Pointer events cubren touch + ratón de forma uniforme.
-      el.addEventListener("pointerdown", down);
-      el.addEventListener("pointerup", up);
-      el.addEventListener("pointercancel", up);
-      el.addEventListener("pointerleave", up);
+      });
       // Evita el menú contextual al mantener pulsado.
       el.addEventListener("contextmenu", (e) => e.preventDefault());
     });
+
+    // Soltar de A/B por WINDOW (igual que el stick): aunque el pointerup caiga
+    // fuera del botón o se pierda la captura, el botón NO se queda pegado.
+    const onBtnUp = (e) => {
+      const rec = btnPointers.get(e.pointerId);
+      if (!rec) return;
+      btnPointers.delete(e.pointerId);
+      rec.el.classList.remove("pressed");
+      releaseButton(rec.btn);
+    };
+    window.addEventListener("pointerup", onBtnUp);
+    window.addEventListener("pointercancel", onBtnUp);
+
+    // ---- Redes de seguridad globales: nada puede quedar pegado ----
+    // Si la app pierde el foco / se oculta / se cierra con una tecla activa,
+    // sueltala (p. ej. llega una llamada o cambias de pestaña a mitad de giro).
+    window.addEventListener("blur", releaseEverything);
+    window.addEventListener("pagehide", releaseEverything);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) releaseEverything();
+    });
+
+    // Watchdog: si NINGÚN stick tiene un dedo activo pero quedó alguna flecha
+    // "pulsada" (un evento se perdió por completo), suéltalas. Barato y seguro.
+    setInterval(() => {
+      const anyActive = stickCtls.some((s) => s.isActive());
+      if (!anyActive) for (const s of stickCtls) s.release();
+    }, 500);
   }
 
   if (document.readyState === "loading") {
