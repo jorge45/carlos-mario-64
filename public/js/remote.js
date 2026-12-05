@@ -185,16 +185,36 @@
   // =========================================================================
   let badgeEl = null;
 
+  // Genera el QR como <img> con un data: URL, calculado en el propio navegador
+  // (librería vendor/qrcode.js). Antes pedíamos la imagen a api.qrserver.com, un
+  // servicio externo: si el PC y el celular están en una WiFi local SIN internet
+  // (lo normal para jugar en la misma red), o si ese servicio está caído/filtrado
+  // por el firewall o un bloqueador de anuncios, el QR nunca cargaba. Generándolo
+  // local no depende de internet ni de terceros, así que siempre se ve.
+  function qrImgTag(text) {
+    try {
+      const qr = window.qrcode(0, "M");
+      qr.addData(text);
+      qr.make();
+      return '<img alt="QR del control" src="' + qr.createDataURL(6, 4) + '"/>';
+    } catch (e) {
+      // Red de seguridad por si la librería local falla con algún texto raro:
+      // intenta el servicio externo (puede no cargar sin internet, pero es mejor
+      // que nada) y, si tampoco, muestra la URL para escribirla a mano.
+      const qrSrc =
+        "https://api.qrserver.com/v1/create-qr-code/?size=190x190&margin=0&data=" +
+        encodeURIComponent(text);
+      return '<img alt="QR del control" src="' + qrSrc + '" ' +
+        'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'"/>';
+    }
+  }
+
   function buildPanel(controlUrl) {
     const panel = document.createElement("div");
     panel.id = "remote-panel";
-    const qrSrc =
-      "https://api.qrserver.com/v1/create-qr-code/?size=190x190&margin=0&data=" +
-      encodeURIComponent(controlUrl);
     panel.innerHTML =
       '<div class="rp-title">📱 JUEGA CON EL CELULAR</div>' +
-      '<div class="rp-qr"><img alt="QR del control" src="' + qrSrc + '" ' +
-        'onerror="this.style.display=\'none\';this.nextElementSibling.style.display=\'block\'"/>' +
+      '<div class="rp-qr">' + qrImgTag(controlUrl) +
         '<div class="rp-qrfail">No cargó el QR.<br>Abre a mano la dirección de abajo 👇</div>' +
       '</div>' +
       '<div class="rp-url">' + controlUrl + '</div>' +
