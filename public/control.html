@@ -91,50 +91,34 @@
       padding: 8px 0;
     }
 
-    /* ---- D-PAD ---- */
-    .dpad-well {
+    /* ---- JOYSTICK ANALÓGICO ---- */
+    /* Mismo joystick que al jugar directo en el celular (touch.js): base +
+       perilla que se inclina. Así el control por QR se siente igual que jugar
+       sin QR, en vez de una cruceta digital aparte. */
+    .stick-well {
       width: 190px; height: 190px;
       border-radius: 50%;
       background: radial-gradient(circle, #121214 0%, #1c1c20 100%);
       box-shadow: inset 0 4px 10px rgba(0,0,0,0.8), 0 1px 0 rgba(255,255,255,0.06);
-      display: flex; align-items: center; justify-content: center;
-      padding: 12px; flex-shrink: 0;
+      flex-shrink: 0;
+      position: relative;
+      touch-action: none;
     }
-    .dpad-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      grid-template-rows: repeat(3, 1fr);
-      gap: 5px; width: 100%; height: 100%;
-    }
-    .dpad-btn {
+    .stick-knob {
+      position: absolute; left: 50%; top: 50%;
+      width: 78px; height: 78px; margin: -39px 0 0 -39px;
+      border-radius: 50%;
       background: linear-gradient(180deg, #323238 0%, #242429 100%);
-      border: 1px solid rgba(255,255,255,0.08);
+      border: 1px solid rgba(255,255,255,0.12);
       box-shadow: 0 4px 0 #111113, 0 6px 10px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.12);
-      color: #a1a1aa;
-      display: flex; align-items: center; justify-content: center;
-      transition: transform 0.05s cubic-bezier(0.2,0,0,1), box-shadow 0.05s ease, background 0.1s ease, color 0.1s ease;
-      touch-action: none; cursor: pointer;
+      transition: background 0.1s ease, border-color 0.1s ease;
+      will-change: transform;
+      pointer-events: none;
     }
-    .dpad-btn svg { width: 28px; height: 28px; pointer-events: none; }
-    .dpad-btn.up { border-radius: 12px 12px 0 0; }
-    .dpad-btn.down { border-radius: 0 0 12px 12px; }
-    .dpad-btn.left { border-radius: 12px 0 0 12px; }
-    .dpad-btn.right { border-radius: 0 12px 12px 0; }
-    .dpad-center {
-      background: #242429;
-      box-shadow: inset 0 2px 5px rgba(0,0,0,0.6);
-      display: flex; align-items: center; justify-content: center;
-    }
-    .dpad-center i {
-      width: 14px; height: 14px; border-radius: 50%;
-      background: rgba(39,39,42,0.9); border: 1px solid rgba(63,63,70,0.4); display: block;
-    }
-    .dpad-btn.is-pressed {
-      transform: translateY(3px) scale(0.97);
-      background: linear-gradient(180deg, #27272c 0%, #1e1e22 100%);
-      box-shadow: 0 1px 0 #111113, 0 2px 4px rgba(0,0,0,0.6), 0 0 14px rgba(56,189,248,0.35), inset 0 1px 2px rgba(0,0,0,0.4);
+    .stick-well.is-pressed .stick-knob {
+      background: linear-gradient(180deg, #1c3a4a 0%, #16303d 100%);
       border-color: rgba(56,189,248,0.5);
-      color: var(--accent-dpad);
+      box-shadow: 0 1px 0 #111113, 0 2px 4px rgba(0,0,0,0.6), 0 0 14px rgba(56,189,248,0.35), inset 0 1px 2px rgba(0,0,0,0.4);
     }
 
     /* ---- BOTONES A / B ---- */
@@ -225,29 +209,9 @@
     </header>
 
     <div class="pad-main">
-      <!-- D-PAD -->
-      <div class="dpad-well">
-        <div class="dpad-grid">
-          <div></div>
-          <button type="button" class="dpad-btn up" data-control="UP" aria-label="Arriba">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 6l-7 8h14l-7-8z"/></svg>
-          </button>
-          <div></div>
-
-          <button type="button" class="dpad-btn left" data-control="LEFT" aria-label="Izquierda">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 12l8-7v14l-8-7z"/></svg>
-          </button>
-          <div class="dpad-center"><i></i></div>
-          <button type="button" class="dpad-btn right" data-control="RIGHT" aria-label="Derecha">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M18 12l-8 7V5l8 7z"/></svg>
-          </button>
-
-          <div></div>
-          <button type="button" class="dpad-btn down" data-control="DOWN" aria-label="Abajo">
-            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 18l7-8H5l7 8z"/></svg>
-          </button>
-          <div></div>
-        </div>
+      <!-- JOYSTICK -->
+      <div class="stick-well" id="stick" aria-label="Joystick de dirección">
+        <div class="stick-knob"></div>
       </div>
 
       <!-- A / B -->
@@ -261,7 +225,7 @@
       </div>
     </div>
 
-    <div class="hint">A = acelerar / confirmar · B = derrape-poder / atrás · Cruz = dirección</div>
+    <div class="hint">A = acelerar / confirmar · B = derrape-poder / atrás · Joystick = dirección</div>
   </section>
 
   <script>
@@ -367,22 +331,98 @@
       btn.addEventListener("pointercancel", up);
     });
 
-    // Deslizar el pulgar entre direcciones de la cruceta.
-    document.getElementById("gamepad").addEventListener("pointermove", (e) => {
-      const current = activePointers.get(e.pointerId);
-      if (current === undefined || !DIRS.includes(current)) return;
-      const el = document.elementFromPoint(e.clientX, e.clientY);
-      const target = el ? el.closest("[data-control]") : null;
-      const next = target ? target.dataset.control : null;
-      if (next && DIRS.includes(next) && next !== current) {
-        activePointers.set(e.pointerId, next);
-        release(current);
-        press(next);
+    // ---- Joystick analógico (igual que al jugar directo en el celular) ----
+    // Traduce la inclinación del dedo a las mismas direcciones LEFT/RIGHT/UP/DOWN
+    // que antes mandaba la cruceta, reusando press()/release() de arriba. Seguimos
+    // el movimiento y el soltar por WINDOW (no por el propio elemento): así, si el
+    // navegador pierde la captura del puntero por el lag del celular, el dedo
+    // igual se entera de que se levantó y no se queda una tecla pegada.
+    const stickEl = document.getElementById("stick");
+    const stick = setupStick(stickEl);
+
+    function setupStick(el) {
+      let pointerId = null;
+      let cx = 0, cy = 0, radius = 0;
+      const held = { LEFT: false, RIGHT: false, UP: false, DOWN: false };
+      const DEAD = 0.34; // zona muerta central (fracción del radio)
+
+      function apply(dx, dy) {
+        const want = {
+          RIGHT: dx > DEAD, LEFT: dx < -DEAD,
+          UP: dy < -DEAD, DOWN: dy > DEAD,
+        };
+        for (const dir of DIRS) {
+          if (want[dir] && !held[dir]) { held[dir] = true; press(dir); }
+          else if (!want[dir] && held[dir]) { held[dir] = false; release(dir); }
+        }
       }
-    });
+
+      function moveKnob(nx, ny) {
+        const kx = nx * (radius * 0.6);
+        const ky = ny * (radius * 0.6);
+        el.querySelector(".stick-knob").style.transform = `translate(${kx}px, ${ky}px)`;
+      }
+
+      function stop() {
+        if (pointerId !== null) { detachWindow(); pointerId = null; }
+        el.classList.remove("is-pressed");
+        moveKnob(0, 0);
+        for (const dir of DIRS) if (held[dir]) { held[dir] = false; release(dir); }
+      }
+
+      function onMove(e) {
+        if (e.pointerId !== pointerId) return;
+        let dx = (e.clientX - cx) / radius;
+        let dy = (e.clientY - cy) / radius;
+        const mag = Math.hypot(dx, dy);
+        if (mag > 1) { dx /= mag; dy /= mag; }
+        moveKnob(dx, dy);
+        apply(dx, dy);
+        if (e.cancelable) e.preventDefault();
+      }
+      function onUp(e) {
+        if (e.pointerId !== pointerId) return;
+        stop();
+        if (e.cancelable) e.preventDefault();
+      }
+      function attachWindow() {
+        window.addEventListener("pointermove", onMove, { passive: false });
+        window.addEventListener("pointerup", onUp, { passive: false });
+        window.addEventListener("pointercancel", onUp, { passive: false });
+      }
+      function detachWindow() {
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
+      }
+      function onDown(e) {
+        if (pointerId !== null) stop();
+        pointerId = e.pointerId;
+        el.classList.add("is-pressed");
+        const r = el.getBoundingClientRect();
+        cx = r.left + r.width / 2;
+        cy = r.top + r.height / 2;
+        radius = r.width / 2;
+        attachWindow();
+        onMove(e);
+        if (e.cancelable) e.preventDefault();
+      }
+
+      el.addEventListener("pointerdown", onDown);
+      el.addEventListener("contextmenu", (e) => e.preventDefault());
+      return { release: stop, isActive: () => pointerId !== null };
+    }
+
+    // Watchdog: si el stick no tiene ningún dedo activo pero quedó alguna
+    // dirección "pulsada" (un evento se perdió por completo), suéltala.
+    setInterval(() => { if (!stick.isActive()) stick.release(); }, 500);
 
     // Si la app pierde el foco, suelta todo (evita teclas "pegadas").
-    const releaseAll = () => { Array.from(pressed).forEach(release); activePointers.clear(); };
+    const releaseAll = () => {
+      Array.from(pressed).forEach(release);
+      activePointers.clear();
+      stick.release();
+    };
     window.addEventListener("blur", releaseAll);
     document.addEventListener("visibilitychange", () => { if (document.hidden) releaseAll(); });
     window.addEventListener("contextmenu", (e) => e.preventDefault());
