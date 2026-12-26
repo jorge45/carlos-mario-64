@@ -40,9 +40,11 @@ El proyecto está listo para desplegarse en **[Render](https://render.com)** (pl
 | Acelerar | ↑ | `W` | A |
 | Frenar | ↓ | `S` | ▼ |
 | Girar | ← → | `A` `D` | ◀ ▶ |
-| Derrape / poder | Espacio | `F` | B |
+| Derrape (girando) / poder (derecho) | Espacio | `F` | B |
 | Confirmar (menús) | Enter | `F` | A |
 | Volver (menús) | Esc | `G` | B |
+
+Derrapar 1 y 3 segundos da un turbo corto, igual que seguir 1,5 s detrás de otro kart (rebufo).
 
 ## 🗺️ Estructura
 
@@ -142,6 +144,8 @@ En el recortador abres un audio largo, arrastras sobre la onda para marcar cada 
 ### 7. Derechos
 
 Usa solo audios e imágenes sobre los que tengas derechos. Tu aporte se publica bajo la licencia MIT. Esa licencia no cubre música de terceros ni la imagen de personas reales.
+
+Para buscar y escuchar clips: [Sound Instants](https://soundinstants.com/es/search/colombia) y [Myinstants](https://www.myinstants.com/en/search/?name=colombia).
 
 ## 📄 Licencia
 
