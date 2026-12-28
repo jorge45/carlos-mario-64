@@ -47,6 +47,15 @@ test("dos jugadores no pueden tener el mismo personaje", () => {
   assert.equal(b.state.char, "betty");
 });
 
+test("el vehículo viaja en el roster, puede repetirse y no cambia el personaje", () => {
+  const r = room();
+  const a = r.join({ role: "player", char: "betty", vehicle: "domi" });
+  const b = r.player("gallo");
+  r.say(b, { t: "pick", vehicle: "domi" });
+  r.say(a, { t: "pick", vehicle: 7 });
+  assert.deepEqual(last(a, "roster").players.map((p) => [p.char, p.vehicle]), [["betty", "domi"], ["gallo", "domi"]]);
+});
+
 test("la quinta persona no cabe y no cuenta como jugador", () => {
   const r = room();
   const [a] = [r.player(), r.player(), r.player(), r.player()];

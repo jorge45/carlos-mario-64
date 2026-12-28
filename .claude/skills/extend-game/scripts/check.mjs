@@ -17,9 +17,11 @@ const dupes = (list) => list.filter((x, i) => list.indexOf(x) !== i);
 const THREE = createRequire(import.meta.url)(path.join(pub, "js/vendor/three.min.js"));
 const load = (file, result) => vm.runInNewContext(`${read(file)}\n;${result}`, { THREE, console }, { filename: file });
 
-const { CHARACTERS, POWERS } = load("js/data.js", "({ CHARACTERS, POWERS })");
+const { CHARACTERS, POWERS, VEHICLES } = load("js/data.js", "({ CHARACTERS, POWERS, VEHICLES })");
 const { WORLDS } = load("js/track.js", "({ WORLDS })");
 const LOOKS = load("js/characters3d.js", "Characters3D.LOOKS");
+const BUILDERS = vm.runInNewContext(
+  `${read("js/characters3d.js")}\n${read("js/vehicles3d.js")}\n;Vehicles3D.BUILDERS`, { THREE });
 const sound = read("js/sound.js");
 
 // ---------- Personajes ----------
@@ -35,6 +37,10 @@ for (const c of CHARACTERS) {
 for (const [, cols, rows] of read("style.css").matchAll(/--cols:\s*(\d+);\s*--rows:\s*(\d+)/g)) {
   need(cols * rows >= CHARACTERS.length, `style.css: rejilla ${cols}x${rows} no alcanza para ${CHARACTERS.length} personajes`);
 }
+
+// ---------- Vehículos ----------
+for (const id of dupes(VEHICLES.map((v) => v.id))) errors.push(`vehículo repetido: ${id}`);
+for (const v of VEHICLES) need(v.name && BUILDERS[v.id], `vehículo ${v.id}: falta name o su modelo en vehicles3d.js`);
 
 // ---------- Poderes ----------
 const EFFECTS = ["boost", "star", "trap", "ink", "lightning", "shot"];

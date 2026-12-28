@@ -500,62 +500,6 @@ const Characters3D = (() => {
     }
   }
 
-  // ---------------- Carro de balineras ----------------
-  function buildCart(group, accent, woodTex) {
-    const wood = woodTex ? new THREE.MeshLambertMaterial({ map: woodTex }) : mat("#8a5a2b");
-    if (woodTex) { woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping; woodTex.repeat.set(0.7, 0.7); }
-    const paint = mat("#f0c22c", { emissive: 0x241a00 });
-    const accentMat = mat("#" + accent.getHexString());
-    const black = mat("#1a1a1d"), metal = mat("#7d828c"), gold = mat("#d9a521", { emissive: 0x2a1d00 });
-
-    add(group, rbox(1.24, 0.2, 4.1, 0.08), wood, 0, 0.56, 0);
-    add(group, rbox(1.3, 0.3, 0.3, 0.12), wood, 0, 0.6, 2.1);
-    [-1, 1].forEach((s) => {
-      add(group, rbox(0.17, 0.26, 3.9, 0.07), paint, s * 0.72, 0.66, 0.05);
-      add(group, rbox(0.06, 0.08, 2.6, 0.03), accentMat, s * 0.81, 0.68, -0.1);
-      // poste del marco delantero
-      add(group, rbox(0.12, 0.95, 0.12, 0.04), paint, s * 0.62, 1.05, 1.62).rotation.x = 0.12;
-    });
-    add(group, rbox(1.42, 0.13, 0.14, 0.05), paint, 0, 1.52, 1.68);
-
-    // asiento y espaldar (bajo, para que se vea la espalda del conductor)
-    add(group, rbox(1.02, 0.2, 0.9, 0.09), black, 0, 0.76, -0.55);
-    add(group, rbox(1.02, 0.85, 0.2, 0.09), black, 0, 1.15, -1.02).rotation.x = -0.14;
-    add(group, rbox(0.62, 0.14, 0.07, 0.03), accentMat, 0, 1.38, -1.17).rotation.x = -0.14;
-
-    // volante inclinado y su columna
-    const wheel = add(group, new THREE.TorusGeometry(0.36, 0.06, 10, 28), black, 0, 1.38, 0.66);
-    wheel.rotation.x = -0.35;
-    add(group, rbox(0.66, 0.07, 0.07, 0.03), black, 0, 1.38, 0.66).rotation.x = -0.35;
-    limb(group, metal, [[0, 1.36, 0.66], [0, 0.66, 1.05]], 0.055);
-
-    [-1.6, 1.6].forEach((z) => add(group, rbox(1.95, 0.12, 0.15, 0.05), metal, 0, 0.42, z));
-
-    const tireGeo = new THREE.TorusGeometry(0.3, 0.13, 12, 24); tireGeo.rotateY(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.22, 0.22, 0.2, 20); rimGeo.rotateZ(Math.PI / 2);
-    const capGeo = new THREE.SphereGeometry(0.1, 10, 8);
-    const boltGeo = new THREE.SphereGeometry(0.035, 6, 5);
-    const fenderGeo = new THREE.TorusGeometry(0.53, 0.07, 8, 20, Math.PI * 0.78);
-    fenderGeo.rotateZ(Math.PI * 0.11); fenderGeo.rotateY(Math.PI / 2);
-
-    return [[-1, 1.6], [1, 1.6], [-1, -1.6], [1, -1.6]].map(([s, z]) => {
-      const w = new THREE.Group();
-      add(w, tireGeo, black);
-      add(w, rimGeo, gold);
-      add(w, capGeo, metal, s * 0.12, 0, 0);
-      for (let i = 0; i < 5; i++) {   // balines visibles: se nota el giro
-        const a = (i / 5) * Math.PI * 2;
-        add(w, boltGeo, metal, s * 0.11, Math.sin(a) * 0.15, Math.cos(a) * 0.15);
-      }
-      bake(w, []);   // antes de colocarla: 8 mallas -> 3 (una por material)
-      w.position.set(s * 1.02, 0.43, z);
-      group.add(w);
-      const fender = add(group, fenderGeo, black, s * 1.02, 0.43, z);
-      fender.scale.x = 2.6;
-      return w;
-    });
-  }
-
   // Une las mallas quietas que comparten material (menos llamadas de dibujo).
   function bake(group, skip) {
     group.updateMatrixWorld(true);
@@ -597,26 +541,37 @@ const Characters3D = (() => {
     });
   }
 
-  // Kart completo con su conductor. Mira hacia +Z.
+  // Vehículo completo con su conductor. Mira hacia +Z.
+  //   vehicle  id de VEHICLES (balinera si no se conoce)
+  //   paint    color del jugador; sin él salen los colores originales
+  //   driver   false = solo el vehículo (miniaturas)
   function buildKart(character, opts = {}) {
     const look = LOOKS[character.id] || LOOKS.jijiji;
     const group = new THREE.Group();
     const seed = [...character.id].reduce((n, c) => n * 31 + c.charCodeAt(0), 7) % 2147483646 + 1;
-    const wheels = buildCart(group, new THREE.Color(character.color || "#2aa0d8"), opts.woodTexture);
+    const build = Vehicles3D.BUILDERS[opts.vehicle] || Vehicles3D.BUILDERS.balinera;
+    const spec = build(group, {
+      paint: opts.paint || null,
+      // detalles con el color del personaje, salvo que se confunda con el de un jugador
+      accent: opts.paint ? "#ffffff" : rivalColor(character.color || "#2aa0d8", "#1a1a1d"),
+      woodTexture: opts.woodTexture,
+    });
 
-    // material de piel propio: su color se ajusta al leer la cara
-    const skinMats = [new THREE.MeshLambertMaterial({ color: 0xc98d66, emissive: 0x1a0d08 })];
-    const driver = new THREE.Group();
-    group.add(driver);
-    buildBody(driver, look, skinMats, opts.anisotropy);
-    const { head, ry } = buildHead(character, look, skinMats, seed, opts.anisotropy);
-    head.position.set(0, 1.93 + ry * 0.86, -0.32);
-    driver.add(head);
-    if (look.child) driver.scale.setScalar(0.94);
+    if (opts.driver !== false) {
+      // material de piel propio: su color se ajusta al leer la cara
+      const skinMats = [new THREE.MeshLambertMaterial({ color: 0xc98d66, emissive: 0x1a0d08 })];
+      const driver = new THREE.Group();
+      group.add(driver);
+      buildBody(driver, look, skinMats, opts.anisotropy);
+      const { head, ry } = buildHead(character, look, skinMats, seed, opts.anisotropy);
+      head.position.set(0, 1.93 + ry * 0.86, -0.32);
+      driver.add(head);
+      driver.scale.setScalar(spec.driver.scale * (look.child ? 0.94 : 1));
+    }
 
-    bake(group, wheels);
-    return { group, wheels };
+    bake(group, spec.wheels);
+    return { group, wheels: spec.wheels, tall: !!spec.tall };
   }
 
-  return { buildKart, LOOKS };
+  return { buildKart, LOOKS, tools: { mat, add, ball, rbox, limb, bake, canvasTex } };
 })();

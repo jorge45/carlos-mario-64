@@ -51,7 +51,7 @@ public/                   el juego (lo único que se despliega como estático)
   index.html              pantallas del juego
   style.css               estilos
   control.html            página del mando (se abre en el celular)
-  js/data.js              datos de los personajes y poderes
+  js/data.js              datos de los personajes, poderes y vehículos
   js/track.js             definición de las pistas
   js/sound.js             sonidos por nombre, voces, motor y música
   js/gran-premio.js       puntos, parrilla y avance del campeonato
@@ -59,7 +59,9 @@ public/                   el juego (lo único que se despliega como estático)
   js/race-net.js          fotos de la carrera por red y predicción del invitado
   js/race-effects.js      quién oye y ve cada cosa que pasa en la carrera
   js/race.js              la carrera en pantalla (mundo, karts, cámaras, HUD)
-  js/characters3d.js      pilotos y karts en 3D
+  js/characters3d.js      pilotos en 3D
+  js/vehicles3d.js        balinera, mazamorra, mototaxi y domi en 3D
+  js/garage.js            vista y miniaturas de la elección de vehículo
   js/viewer3d.js          visor 3D de la selección de personajes
   js/main.js              máquina de estados y navegación
   js/online.js            partidas online

@@ -64,7 +64,8 @@ function sendRoster(members, extra) {
   sendAll(list, {
     t: "roster",
     players: list.map((m) => ({
-      pid: m.state.pid, name: m.state.name || null, char: m.state.char || null, host: m === host,
+      pid: m.state.pid, name: m.state.name || null, char: m.state.char || null,
+      vehicle: m.state.vehicle || null, host: m === host,
     })),
     ...extra,
   });
@@ -75,6 +76,9 @@ function freeChar(others, id) {
   if (typeof id !== "string" || !id) return null;
   return others.some((m) => m.state.char === id) ? null : id;
 }
+
+// El id del vehículo tal cual (puede repetirse; el juego valida cuál existe).
+const vehicleId = (raw) => (typeof raw === "string" && raw ? raw.slice(0, MAX_NAME) : null);
 
 function hello(members, me, msg) {
   const others = members.filter((m) => m !== me);
@@ -90,6 +94,7 @@ function hello(members, me, msg) {
       turn: Math.max(0, ...mates.map((m) => m.state.turn)) + 1,
       name: typeof msg.name === "string" ? msg.name.slice(0, MAX_NAME) : "",
       char: freeChar(mates, msg.char),
+      vehicle: vehicleId(msg.vehicle),
     });
     me.send({ t: "welcome", pid, host: hostOf(members) === me });
     sendRoster(members);
@@ -134,6 +139,7 @@ function receive(members, me, msg) {
       if (typeof msg.name === "string") next.name = msg.name.slice(0, MAX_NAME);
       // Si otro lo cogió antes se queda como estaba; el roster se lo confirma.
       next.char = freeChar(players(members).filter((m) => m !== me), msg.char) || next.char;
+      next.vehicle = vehicleId(msg.vehicle) || next.vehicle;
       me.save(next);
       sendRoster(members);
       break;

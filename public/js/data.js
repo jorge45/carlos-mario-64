@@ -47,3 +47,29 @@ const POWERS = [
   { id: "fuego",    name: "TRIPLE AREPA DE HUEVO", emoji: "🍳", color: "#e0a62a", rivalOdds: 1,
     shot: { icon: "arepa", speed: 1.6, life: 3, spin: [1.0, 1.3], spread: [0, 4, -4], turn: 4, sound: "fire" } },
 ];
+
+// Vehículos. El modelo de cada id está en vehicles3d.js; solo cambian el aspecto.
+const VEHICLES = [
+  { id: "balinera",  name: "BALINERA" },
+  { id: "mazamorra", name: "MAZAMORRA" },
+  { id: "mototaxi",  name: "MOTOTAXI" },
+  { id: "domi",      name: "DOMI" },
+];
+
+// Color de cada jugador humano (J1, J2 y, online, J3 y J4). Los rivales llevan los
+// colores originales de su vehículo, así que ninguno se confunde con un jugador.
+const PLAYER_COLORS = ["#3ea7ff", "#e84393", "#00d2c6", "#9b4dff"];
+
+// Vehículo de un rival: depende solo del personaje, así es el mismo en todas las
+// carreras y en todos los equipos de una sala.
+function rivalVehicle(characterId) {
+  const i = CHARACTERS.findIndex((c) => c.id === characterId);
+  return VEHICLES[Math.max(0, i) % VEHICLES.length].id;
+}
+
+// `color`, o `fallback` si se parece demasiado al de algún jugador.
+function rivalColor(color, fallback) {
+  const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const near = PLAYER_COLORS.some((p) => Math.hypot(...rgb(p).map((v, i) => v - rgb(color)[i])) < 90);
+  return near ? fallback : color;
+}

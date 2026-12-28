@@ -1,9 +1,11 @@
-// Máquina de estados: Title -> Anuncio Jovex -> Mode Select -> Character Select -> World Intro -> Race
+// Máquina de estados: Title -> Anuncio Jovex -> Mode Select -> Character Select
+// -> Vehículo -> Map Select -> World Intro -> Race
 
 const screens = {
   title: document.getElementById("screen-title"),
   mode: document.getElementById("screen-mode"),
   select: document.getElementById("screen-select"),
+  vehicle: document.getElementById("screen-vehicle"),
   mapselect: document.getElementById("screen-mapselect"),
   worldintro: document.getElementById("screen-worldintro"),
   race: document.getElementById("screen-race"),
@@ -23,6 +25,7 @@ let selectedCharacters = [];         // personajes elegidos (1 o 2)
 let numPlayers = 1;                  // 1 o 2 jugadores
 let selectingPlayer = 0;            // a quién le toca elegir (0 = J1, 1 = J2)
 let playerPicks = [null, null];     // índice de personaje elegido por cada jugador
+let vehiclePicks = [0, 0];          // índice en VEHICLES de cada jugador
 
 // ---------- ANALÍTICA (Google Tag Manager / dataLayer) ----------
 // Empuja un evento al dataLayer para medir cómo se juega (no solo visitas).
@@ -86,6 +89,7 @@ function showScreen(name) {
   state = name;
   // al salir de la selección, corta la voz del personaje
   if (name !== "select") Sound.stopVoice();
+  if (name !== "vehicle") Garage.close();
   // la canción de fondo y el motor solo suenan en la carrera
   if (name !== "race") { Sound.music.stop(); Sound.engine(null); }
 }
@@ -224,9 +228,58 @@ function confirmCharacter() {
     characters: chosen.map((c) => c.name).join(", "),
   });
   document.getElementById("worldintro-face").style.backgroundImage = `url(${selectedCharacter.photo})`;
+  startVehicleSelect(0);
+}
+
+// ---------- VEHÍCULO ----------
+const vehicleGrid = document.getElementById("vehicle-grid");
+VEHICLES.forEach((v, i) => {
+  const box = document.createElement("div");
+  box.className = "vehicle-box";
+  box.innerHTML = `<canvas width="240" height="180"></canvas><div class="char-name">${v.name}</div>`;
+  box.addEventListener("click", () => { vehiclePicks[selectingPlayer] = i; renderVehicleSelect(); });
+  box.addEventListener("dblclick", () => confirmVehicle());
+  vehicleGrid.appendChild(box);
+});
+
+// Elige el jugador `player`; las miniaturas y la vista salen de su color.
+function startVehicleSelect(player) {
+  selectingPlayer = player;
+  showScreen("vehicle");
+  vehicleGrid.style.setProperty("--player", PLAYER_COLORS[player]);
+  vehicleGrid.querySelectorAll("canvas").forEach((cv, i) => {
+    Garage.thumb(cv, VEHICLES[i].id, PLAYER_COLORS[player]);
+  });
+  renderVehicleSelect();
+}
+
+function renderVehicleSelect() {
+  const pick = vehiclePicks[selectingPlayer];
+  [...vehicleGrid.children].forEach((box, i) => box.classList.toggle("selected", i === pick));
+  const c = selectedCharacters[selectingPlayer];
+  document.getElementById("vehicle-title").textContent =
+    numPlayers > 1 ? `VEHÍCULO JUGADOR ${selectingPlayer + 1}` : "ELIGE VEHÍCULO";
+  document.getElementById("vehicle-name").textContent = `${c.name} · ${VEHICLES[pick].name}`;
+  Garage.open(document.getElementById("vehicle-preview"), c, VEHICLES[pick].id, PLAYER_COLORS[selectingPlayer]);
+}
+
+function confirmVehicle() {
+  // En 2 jugadores, tras J1 le toca a J2
+  if (numPlayers === 2 && selectingPlayer === 0) { startVehicleSelect(1); return; }
+  const chosen = vehiclePicks.slice(0, numPlayers).map((i) => VEHICLES[i].name);
+  track("vehicle_select", { players: numPlayers, vehicles: chosen.join(", ") });
   cupIndex = 0;
   showScreen("mapselect");
   renderMapSelect();
+}
+
+// ESC: a la elección anterior (el otro jugador, o de vuelta a los personajes)
+function backFromVehicle() {
+  if (selectingPlayer === 1) { startVehicleSelect(0); return; }
+  selectingPlayer = numPlayers - 1;
+  charIndex = playerPicks[selectingPlayer] ?? 0;
+  showScreen("select");
+  renderCharSelect();
 }
 
 // ---------- MAP SELECT ----------
@@ -357,6 +410,7 @@ function startRace() {
   if (Race.current) Race.current.stop();
   new Race(canvas, {
     players: selectedCharacters.slice(0, numPlayers),
+    vehicles: vehiclePicks.slice(0, numPlayers).map((i) => VEHICLES[i].id),
     grid: gp.grid() || randomGrid(),
     onFinish: recordRaceResult,
   }).start();
@@ -518,13 +572,24 @@ window.addEventListener("keydown", (e) => {
       break;
     }
 
+    case "vehicle": {
+      const last = VEHICLES.length - 1, pick = vehiclePicks[selectingPlayer];
+      let next = pick;
+      if (act === "right") next = Math.min(last, pick + 1);
+      if (act === "left") next = Math.max(0, pick - 1);
+      if (next !== pick) { vehiclePicks[selectingPlayer] = next; renderVehicleSelect(); }
+      if (act === "ok") confirmVehicle();
+      if (act === "back") backFromVehicle();
+      break;
+    }
+
     case "mapselect": {
       const unlocked = CUPS.map((c, i) => i).filter((i) => !CUPS[i].locked);
       const cur = Math.max(0, unlocked.indexOf(cupIndex));
       if (act === "right") { cupIndex = unlocked[Math.min(unlocked.length - 1, cur + 1)]; renderMapSelect(); }
       if (act === "left") { cupIndex = unlocked[Math.max(0, cur - 1)]; renderMapSelect(); }
       if (act === "ok") confirmCup();
-      if (act === "back") showScreen("select");
+      if (act === "back") startVehicleSelect(numPlayers - 1);
       break;
     }
 

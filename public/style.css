@@ -87,7 +87,7 @@ body {
 }
 
 /* ---------- Fondo de menús: valle de palmas con filtro verde ---------- */
-#screen-mode, #screen-select, #screen-worldintro {
+#screen-mode, #screen-select, #screen-vehicle, #screen-worldintro {
   background-color: #1f4d2b;
   background-image:
     linear-gradient(rgba(34, 120, 50, 0.5), rgba(22, 85, 38, 0.62)),
@@ -545,8 +545,8 @@ body:has(#screen-promo.active) #touch-pad { display: none !important; }
 }
 /* El jugador resalta con marco azul brillante */
 .pos-slot.is-player .pos-frame {
-  border-color: #3ea7ff;
-  box-shadow: 0 0 12px #3ea7ff, 0 2px 4px rgba(0, 0, 0, 0.6);
+  border-color: var(--player, #3ea7ff);
+  box-shadow: 0 0 12px var(--player, #3ea7ff), 0 2px 4px rgba(0, 0, 0, 0.6);
 }
 
 .hud-view .hud-lap {
@@ -1266,3 +1266,40 @@ body:has(#screen-promo.active) #touch-pad { display: none !important; }
   text-shadow: 3px 3px 0 #000; padding-top: 2vh;
 }
 .viewer3d-bar { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 10px 10px 2vh; }
+
+/* ---------- Vehículo ---------- */
+#screen-vehicle { padding: 10px 12px 44px; gap: clamp(6px, 1.4vh, 14px); }
+#screen-vehicle .retro-title { font-size: clamp(18px, min(3.4vw, 5.5vh), 48px); padding: 4px 24px; }
+.vehicle-preview { width: min(94vw, 900px); flex: 1; min-height: 0; max-height: 52vh; }
+#screen-vehicle .selected-name { font-size: clamp(16px, min(2vw, 4vh), 34px); }
+.vehicle-grid {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: clamp(6px, 1.2vmin, 14px);
+  width: min(94vw, 760px, 96vh);
+}
+.vehicle-box { background: rgba(0,0,0,0.75); border: 4px solid #555; cursor: pointer; min-width: 0; }
+.vehicle-box.selected { border-color: var(--player); box-shadow: 0 0 18px var(--player); }
+.vehicle-box canvas { display: block; width: 100%; height: auto; }
+.vehicle-box .char-name { font-size: clamp(9px, min(1.2vw, 2vh), 15px); letter-spacing: 0; }
+#screen-vehicle .hint { bottom: 10px; margin: 0; width: 100%; text-align: center; font-size: clamp(11px, 1.1vw, 15px); }
+@media (min-width: 900px) and (pointer: fine) {
+  body:has(#remote-panel) #screen-vehicle { padding-left: 180px; padding-right: 180px; }
+  body:has(#remote-panel) .vehicle-preview, body:has(#remote-panel) .vehicle-grid { max-width: 100%; }
+  body:has(#screen-vehicle.active) #remote-panel:not(.collapsed) { width: 160px; padding: 10px; }
+  body:has(#screen-vehicle.active) #remote-panel .rp-url { display: none; }
+  body:has(#screen-vehicle.active) #remote-panel .rp-title { font-size: 9px; padding: 0 12px; }
+}
+/* Táctil: deja libres el joystick y los botones A/B */
+@media (pointer: coarse) and (orientation: portrait) {
+  #screen-vehicle { padding-bottom: 22vh; }
+  #screen-vehicle .hint { display: none; }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #screen-vehicle { padding-left: 42vmin; padding-right: 42vmin; padding-bottom: 8px; }
+  #screen-vehicle .vehicle-grid { width: 100%; }
+  #screen-vehicle .hint { display: none; }
+}
+
+/* Lobby: elegir vehículo */
+.lobby-vehicle-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.lobby-vehicle-grid .lobby-char canvas { width: 100%; height: auto; }
+.lp-color { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; flex: none; }

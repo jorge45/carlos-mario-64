@@ -20,11 +20,13 @@ class Race {
   static current = null;
 
   // players: personajes de los humanos (2 en local = pantalla dividida)
+  // vehicles: id de VEHICLES de cada humano, en el mismo orden que players
   // grid: orden de parrilla (ids, de delante hacia atrás)
   // onFinish(ids): orden de llegada, al salir los resultados
   // net: { role: "host" | "guest", localIndex } si es online
-  constructor(canvas, { players, grid, onFinish = null, net = null }) {
+  constructor(canvas, { players, vehicles = [], grid, onFinish = null, net = null }) {
     this.canvas = canvas;
+    this.vehicles = vehicles;
     this.onFinish = onFinish;
     this.net = net;
     this.world = WORLD;                  // mundo activo (ya fijado por setWorld)
@@ -1401,11 +1403,11 @@ class Race {
     return g;
   }
 
-  // ---------------- Karts (carros de balineras colombianos) ----------------
+  // ---------------- Vehículos (ver vehicles3d.js) ----------------
   // Cuelga de cada corredor de la simulación lo que solo importa para dibujarlo.
   _buildKarts() {
     for (const r of this.racers) {
-      r.kart = this._makeBalineraKart(r.character);
+      r.kart = this._makeKart(r);
       this.scene.add(r.kart.group);
     }
     for (const P of this.viewers) {
@@ -1416,9 +1418,11 @@ class Race {
     }
   }
 
-  // Carro de balinera con el conductor en 3D (ver characters3d.js). Mira a +Z.
-  _makeBalineraKart(character) {
+  // El vehículo de un corredor con su conductor en 3D. Mira a +Z.
+  _makeKart({ character, isPlayer, index }) {
     return Characters3D.buildKart(character, {
+      vehicle: isPlayer ? this.vehicles[index] : rivalVehicle(character.id),
+      paint: isPlayer ? PLAYER_COLORS[index] : null,
       woodTexture: this._woodTexture(),
       anisotropy: this.maxAniso,
     });
@@ -1675,6 +1679,7 @@ class Race {
     for (const P of this.viewers) {
       const view = document.createElement("div");
       view.className = "hud-view p" + (P.index + 1);
+      view.style.setProperty("--player", PLAYER_COLORS[P.index]);
       view.innerHTML =
         '<div class="hud-positions"></div>' +
         `<div class="hud-lap">LAP 1/${this.sim.totalLaps}</div>` +
@@ -1872,10 +1877,20 @@ class Race {
       renderer.setScissor(vp.x, vp.y, vp.w, vp.h);
       P.camera.aspect = vp.w / vp.h;
       P.camera.updateProjectionMatrix();
+      this._hideInFront(P);
       renderer.render(this.scene, P.camera);
     }
     renderer.setScissorTest(false);
     requestAnimationFrame(this._loop);
+  }
+
+  // Un vehículo alto justo debajo de la cámara de P taparía media pantalla: en
+  // SU vista no se dibuja. El propio nunca se oculta.
+  _hideInFront(P) {
+    for (const r of this.racers) {
+      const { group, tall } = r.kart;
+      group.visible = r === P || !tall || group.position.distanceTo(P.camera.position) > 8;
+    }
   }
 
   update(dt) {
@@ -1917,10 +1932,10 @@ class Race {
       kart.group.rotation.y = pose.yaw;
       kart.group.rotation.z = pose.roll;
       kart.group.scale.setScalar(pose.scale);
-      kart.wheels.forEach((w, i) => {
+      for (const w of kart.wheels) {
         w.rotation.x += speed * 0.03;
-        if (i < 2) w.rotation.y = wheelSteer;   // ruedas delanteras giran
-      });
+        if (w.userData.steer) w.rotation.y = wheelSteer;   // ruedas delanteras giran
+      }
     }
   }
 
@@ -2107,13 +2122,13 @@ class Race {
     for (const r of this.racers) {
       if (r === P) continue;
       const [X, Y] = this.miniXY(r.xz.x, r.xz.z);
-      ctx.fillStyle = r.character.color || "#fff";
-      ctx.beginPath(); ctx.arc(X, Y, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = r.isPlayer ? PLAYER_COLORS[r.index] : rivalColor(r.character.color || "#ffffff", "#c8c8c8");
+      ctx.beginPath(); ctx.arc(X, Y, r.isPlayer ? 6 : 4, 0, Math.PI * 2); ctx.fill();
     }
-    // este jugador (punto grande con borde)
+    // este jugador (punto grande de su color, con borde)
     const [X, Y] = this.miniXY(P.xz.x, P.xz.z);
-    ctx.fillStyle = "#fff";
+    ctx.fillStyle = PLAYER_COLORS[P.index];
     ctx.beginPath(); ctx.arc(X, Y, 6, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = "#000"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
   }
 }

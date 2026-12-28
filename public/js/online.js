@@ -23,6 +23,7 @@ const Online = (function () {
   let isHost = false;      // lo decide el servidor (relay-room.js)
   let roster = [];         // [{pid, name, char, host}]
   let myChar = null;       // id del personaje elegido
+  let myVehicle = VEHICLES[0].id;
 
   // ---- Utilidades ----
   const $ = (id) => document.getElementById(id);
@@ -55,7 +56,7 @@ const Online = (function () {
     }
 
     ws.onopen = () => {
-      ws.send(JSON.stringify({ t: "hello", role: "player", room, char: myChar, name: "" }));
+      ws.send(JSON.stringify({ t: "hello", role: "player", room, char: myChar, vehicle: myVehicle, name: "" }));
     };
 
     ws.onmessage = (ev) => {
@@ -196,6 +197,15 @@ const Online = (function () {
 
   function buildCharGrid() {
     if (charGridBuilt) return;
+    VEHICLES.forEach((v) => {
+      const box = document.createElement("button");
+      box.type = "button";
+      box.className = "lobby-char";
+      box.dataset.vehicle = v.id;
+      box.innerHTML = '<canvas width="160" height="120"></canvas><span>' + v.name + '</span>';
+      box.addEventListener("click", () => pickVehicle(v.id));
+      $("lobby-vehicle-grid").appendChild(box);
+    });
     const grid = $("lobby-char-grid");
     grid.innerHTML = "";
     CHARACTERS.forEach((c) => {
@@ -221,6 +231,28 @@ const Online = (function () {
     renderLobby();
   }
 
+  function pickVehicle(id) {
+    myVehicle = id;
+    send({ t: "pick", vehicle: id });
+    renderLobby();
+  }
+
+  // Color de un jugador en carrera: va por orden de pid, como en beginNetRace.
+  function colorOf(pid) {
+    const i = roster.map((p) => p.pid).sort((a, b) => a - b).indexOf(pid);
+    return PLAYER_COLORS[Math.max(0, i)];
+  }
+
+  let paintedColor = null;   // color con el que están pintadas las miniaturas
+  function renderVehicles() {
+    const color = colorOf(myPid);
+    document.querySelectorAll("#lobby-vehicle-grid .lobby-char").forEach((b) => {
+      b.classList.toggle("picked", b.dataset.vehicle === myVehicle);
+      if (color !== paintedColor) Garage.thumb(b.querySelector("canvas"), b.dataset.vehicle, color);
+    });
+    paintedColor = color;
+  }
+
   function takenByOther(id) {
     return roster.some((p) => p.char === id && p.pid !== myPid);
   }
@@ -236,11 +268,14 @@ const Online = (function () {
         row.className = "lobby-player" + (p.pid === myPid ? " me" : "");
         row.innerHTML =
           '<span class="lp-slot">P' + p.pid + '</span>' +
+          '<span class="lp-color" style="background:' + colorOf(p.pid) + '"></span>' +
           (ch ? '<img class="lp-face" src="' + ch.photo + '" />'
               : '<span class="lp-face empty">?</span>') +
           '<span class="lp-name">' + (p.pid === myPid ? "TÚ" : (p.name || ("Jugador " + p.pid))) +
             (p.host ? ' 👑' : '') + '</span>' +
-          '<span class="lp-char">' + (ch ? ch.name : "eligiendo…") + '</span>';
+          '<span class="lp-char">' + (ch ? ch.name : "eligiendo…") +
+            (VEHICLES.some((v) => v.id === p.vehicle) ? " · " + VEHICLES.find((v) => v.id === p.vehicle).name : "") +
+          '</span>';
         list.appendChild(row);
       });
     }
@@ -250,6 +285,8 @@ const Online = (function () {
       b.classList.toggle("picked", b.dataset.char === myChar);
       b.disabled = takenByOther(b.dataset.char);
     });
+
+    renderVehicles();
 
     // Botón de arrancar: solo el host, y solo si ya eligió personaje.
     const startBtn = $("lobby-start");
@@ -441,6 +478,7 @@ const Online = (function () {
       showScreen("race");
       netRace = new Race(document.getElementById("race-canvas"), {
         players: racing.map((p) => characterById(p.char)),
+        vehicles: racing.map((p) => p.vehicle),
         grid: cfg.grid,
         net: { role, localIndex },
       });
