@@ -445,5 +445,5 @@ const Manizales = (() => {
     buildTown(race, land, reserved);
   }
 
-  return { build, terrain };
+  return { build, terrain, instances };
 })();

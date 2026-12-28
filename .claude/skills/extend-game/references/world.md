@@ -39,6 +39,7 @@ Append an object to `WORLDS` in `public/js/track.js`. A world without `cup` join
 | `bigHills`, `buildings`, `christmas`, `fireworks` | `true` |
 | `pendientes` | `true`: uphill slows and downhill speeds up (`race-sim.js`) |
 | `manizales` | `true`: own terrain that follows the road, town and landmarks (`manizales.js`); `roadColor` tints the asphalt |
+| `comuna13` | `true`: same kind of own terrain, hillside barrio and moving cable car and metro (`comuna13.js`) |
 | `theme.night` | `true` (in `theme`) |
 
 A new kind of decoration needs a `_buildX` method and a line in the `if (feat.…)` block of `race.js`. `ramps` also change the physics (`race-sim.js`); a new feature that affects driving goes there too.

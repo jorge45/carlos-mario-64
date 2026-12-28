@@ -138,8 +138,8 @@ class Race {
     // así que ponemos el césped MÁS ABAJO que el punto más hondo de la pista
     // para que nunca cubra la carretera ni el kart (antes "el pasto tapaba").
     const features = this.world.features || {};
-    // Manizales tiene su propio terreno (manizales.js), que sigue a la pista.
-    const ownLand = !!features.manizales;
+    // Manizales y la Comuna 13 traen su propio terreno, que sigue a la pista.
+    const ownLand = !!(features.manizales || features.comuna13);
     const hasHills = !!features.bigHills || ownLand;
     const GROUND_Y = features.bigHills ? -7 : -0.3;
 
@@ -270,13 +270,15 @@ class Race {
     if (feat.christmas) this._buildChristmasTown();
     if (feat.anoViejos) this._buildAnoViejos(feat.anoViejos);
     if (feat.fireworks) this._buildFireworks();
+    this.animators = [];   // adornos que se mueven: (dt) => {}
     if (feat.manizales) Manizales.build(this);
+    if (feat.comuna13) Comuna13.build(this);
 
     // Vallas publicitarias y tiendas con logos (no en el pueblo navideño de noche)
     if (!this.world.theme.night) {
       this._loadAds();
       this._buildBillboards();
-      if (!ownLand) this._buildStores();   // en Manizales no caben entre curvas
+      if (!ownLand) this._buildStores();   // en los circuitos de loma no caben
     }
 
     // Retenes de la patria: controles de policía repartidos por la pista
@@ -305,7 +307,7 @@ class Race {
       const side = i % 2 === 0 ? 1 : -1;
       const { f, x: bx, y: ey, z: bz } = trackPoint(u, dist * side);
       // en pistas serpenteantes, no plantar la valla sobre otra curva
-      if (this.world.features.manizales && (this._nearTrack(bx, bz, ROAD_HALF + 5) ||
+      if (this.landmarks && (this._nearTrack(bx, bz, ROAD_HALF + 5) ||
           this.landmarks.some((m) => Math.hypot(m.x - bx, m.z - bz) < m.r + 30))) continue;
       const group = new THREE.Group();
       // postes
@@ -1558,7 +1560,7 @@ class Race {
     return this._canvasTexture((g, w, h) => {
       const wc = this.world.theme.wall;
       for (let i = 0; i < 6; i++) {
-        g.fillStyle = i % 2 ? wc[0] : wc[1];
+        g.fillStyle = wc[(i + 1) % wc.length];
         g.fillRect((i * w) / 6, 0, w / 6, h);
       }
     }, 96, 48);
@@ -1922,6 +1924,7 @@ class Race {
     this._drawThings();
     this._drawStartLights();
     this._updateFireworks(dt);
+    for (const move of this.animators) move(dt);
     this.effects.emit(events);
 
     if (sim.racing) {
