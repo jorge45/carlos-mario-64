@@ -23,7 +23,7 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 </script>
-<link rel="stylesheet" href="style.css?v=65" />
+<link rel="stylesheet" href="style.css?v=66" />
 </head>
 <body>
   <!-- Google Tag Manager (noscript) -->
@@ -212,46 +212,18 @@
 
     <!-- CHAMPION (campeón del Grand Prix) -->
     <section id="screen-champion" class="screen">
-      <div class="champ-trophy">🏆</div>
-      <div class="champ-label">¡CAMPEÓN DEL GRAN PREMIO!</div>
-      <div id="champ-name" class="champ-name">—</div>
-      <div id="champ-points" class="champ-points"></div>
-
-      <!-- PODIO TOP 3 (estilo Mario Kart) -->
-      <div id="podium" class="podium">
-        <div class="podium-slot slot-2" data-pos="2">
-          <div class="podium-racer">
-            <div class="podium-face"></div>
-            <div class="podium-name">—</div>
-          </div>
-          <div class="podium-block">
-            <span class="podium-num">2</span>
-          </div>
-        </div>
-        <div class="podium-slot slot-1" data-pos="1">
-          <div class="podium-racer">
-            <div class="podium-crown">👑</div>
-            <div class="podium-face"></div>
-            <div class="podium-name">—</div>
-          </div>
-          <div class="podium-block">
-            <span class="podium-num">1</span>
-          </div>
-        </div>
-        <div class="podium-slot slot-3" data-pos="3">
-          <div class="podium-racer">
-            <div class="podium-face"></div>
-            <div class="podium-name">—</div>
-          </div>
-          <div class="podium-block">
-            <span class="podium-num">3</span>
-          </div>
-        </div>
+      <canvas id="podio-canvas"></canvas>
+      <div class="podio-titulo">
+        <div id="champ-label" class="champ-label">🏆 ¡CAMPEÓN DEL GRAN PREMIO! 🏆</div>
+        <div id="champ-name" class="champ-name">—</div>
+        <div id="champ-points" class="champ-points"></div>
       </div>
-
-      <div id="champ-prize" class="champ-prize">🎖️ Se gana el premio y el número uno 🎖️</div>
       <div id="champ-list" class="standings-list champ-standings"></div>
-      <div class="hint">ENTER / ESC para volver al inicio</div>
+      <div class="podio-pie">
+        <div id="podio-frase" class="podio-frase"></div>
+        <div id="champ-prize" class="champ-prize">🎖️ Se gana el premio y el número uno 🎖️</div>
+        <div class="hint">ENTER / ESC para volver al inicio</div>
+      </div>
     </section>
 
     <!-- RACE SCREEN -->
@@ -298,7 +270,7 @@
   <script src="js/track.js?v=61"></script>
   <script src="js/characters3d.js?v=3"></script>
   <script src="js/vehicles3d.js?v=1"></script>
-  <script src="js/sound.js?v=1"></script>
+  <script src="js/sound.js?v=2"></script>
   <script src="js/gran-premio.js?v=1"></script>
   <script src="js/race-sim.js?v=2"></script>
   <script src="js/race-net.js?v=1"></script>
@@ -310,8 +282,9 @@
   <script src="js/map-preview.js?v=1"></script>
   <script src="js/viewer3d.js?v=2"></script>
   <script src="js/garage.js?v=1"></script>
-  <script src="js/main.js?v=66"></script>
-  <script src="js/online.js?v=60"></script>
+  <script src="js/podio3d.js?v=1"></script>
+  <script src="js/main.js?v=69"></script>
+  <script src="js/online.js?v=61"></script>
   <script src="js/vendor/qrcode.js?v=1"></script>
   <script src="js/pad-keys.js?v=2"></script>
   <script src="js/remote.js?v=57"></script>

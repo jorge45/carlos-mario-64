@@ -200,6 +200,12 @@ const Sound = (function () {
     if (speaking) playClip(speaking);
   }
 
+  // Segundos que dura la frase (4 si aún no se sabe).
+  function voiceLength(id) {
+    const clip = VOICES[id];
+    return (clip && (clip.buffers[0]?.duration || clip.fallback.duration)) || 4;
+  }
+
   // ---------------- Motor: sonido continuo ----------------
   let motor = null;
   function startMotor() {
@@ -319,6 +325,6 @@ const Sound = (function () {
   document.addEventListener("visibilitychange", () => { if (!document.hidden && ctx) ensureContext(); });
 
   return {
-    play, stop: (name) => stopClip(CLIPS[name]), voice, stopVoice, engine, music, unlock,
+    play, stop: (name) => stopClip(CLIPS[name]), voice, stopVoice, voiceLength, engine, music, unlock,
   };
 })();

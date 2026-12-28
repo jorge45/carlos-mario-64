@@ -90,6 +90,7 @@ function showScreen(name) {
   if (name !== "select") Sound.stopVoice();
   if (name !== "vehicle") Garage.close();
   if (name !== "mapselect") MapPreview.close();
+  if (name !== "champion") Podio.close();
   // la canción de fondo y el motor solo suenan en la carrera
   if (name !== "race") { Sound.music.stop(); Sound.engine(null); }
 }
@@ -366,29 +367,39 @@ function standingsRow(e, i, isMe) {
   return row;
 }
 
-function renderPodium(ranking, isMe) {
+// Ceremonia en 3D con los tres primeros (podio3d.js). kartOf(id) = su vehículo.
+function renderPodium(ranking, isMe, kartOf) {
+  const screen = screens.champion;
+  const phrase = document.getElementById("podio-frase");
+  screen.classList.remove("campeon", "fin");
+  phrase.textContent = "";
   const champ = ranking[0];
-  if (champ) {
-    document.getElementById("champ-name").textContent = characterById(champ.id).name;
-    document.getElementById("champ-points").textContent = `${champ.points} puntos`;
-  }
-  // Podio top 3 (slots 1, 2 y 3)
-  for (let pos = 1; pos <= 3; pos++) {
-    const slot = document.querySelector(`.podium-slot.slot-${pos}`);
-    if (!slot) continue;
-    const e = ranking[pos - 1];
-    if (!e) { slot.style.visibility = "hidden"; continue; }
-    slot.style.visibility = "visible";
-    const c = characterById(e.id);
-    slot.querySelector(".podium-face").style.backgroundImage = `url(${c.photo})`;
-    slot.querySelector(".podium-name").textContent = c.name;
-    slot.classList.toggle("me", isMe(e.id));
-  }
-  // La lista de abajo muestra del 4º en adelante (el top 3 ya está en el podio)
+  document.getElementById("champ-name").textContent = characterById(champ.id).name;
+  document.getElementById("champ-points").textContent = `${champ.points} puntos`;
+  // La lista muestra del 4º en adelante (el top 3 está en el podio)
   const listEl = document.getElementById("champ-list");
   listEl.innerHTML = "";
   ranking.slice(3).forEach((e, idx) => listEl.appendChild(standingsRow(e, idx + 3, isMe)));
-  listEl.style.display = ranking.length > 3 ? "flex" : "none";
+
+  const entries = ranking.slice(0, 3).map((e) =>
+    ({ character: characterById(e.id), me: isMe(e.id), ...kartOf(e.id) }));
+  Podio.open(document.getElementById("podio-canvas"), entries, {
+    onSpeak(pos, entry) {
+      phrase.textContent = `🎤 ${pos + 1}º PUESTO · ${entry.character.name}`;
+      if (pos === 0) screen.classList.add("campeon");
+    },
+    onFinale() {
+      phrase.textContent = "";
+      screen.classList.add("campeon", "fin");
+    },
+  });
+}
+
+// Vehículo de cada corredor: el elegido si es humano (humans, en orden de jugador).
+function podiumKart(id, humans) {
+  const i = humans.findIndex((h) => h.id === id);
+  return i >= 0 ? { vehicle: humans[i].vehicle, paint: PLAYER_COLORS[i] }
+    : { vehicle: rivalVehicle(id), paint: null };
 }
 
 // ---------- STANDINGS (acumulado entre mundos) ----------
@@ -421,14 +432,17 @@ function showChampion() {
     player_won: humanRank === 0,
     player_rank: humanRank >= 0 ? humanRank + 1 : null,
   });
-  renderChampion(ranking, isHuman, "ENTER / ESC para volver al inicio");
+  const humans = selectedCharacters.slice(0, numPlayers)
+    .map((c, i) => ({ id: c.id, vehicle: VEHICLES[vehiclePicks[i]].id }));
+  renderChampion(ranking, isHuman, "ENTER / ESC para volver al inicio",
+    (id) => podiumKart(id, humans));
 }
 
 // También la usa online.js
-function renderChampion(ranking, isMe, hint) {
-  renderPodium(ranking, isMe);
+function renderChampion(ranking, isMe, hint, kartOf) {
   document.querySelector("#screen-champion .hint").textContent = hint;
   showScreen("champion");
+  renderPodium(ranking, isMe, kartOf);   // después: showScreen corta voz y motor
 }
 
 // Avanza tras ver la clasificación: siguiente mundo o campeón final
@@ -549,6 +563,7 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "champion":
+      if (act === "ok" && Podio.skip()) break;   // ENTER primero salta al final
       if (act === "ok" || act === "back") showScreen("title");
       break;
   }

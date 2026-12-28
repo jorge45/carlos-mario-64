@@ -520,7 +520,7 @@ const Online = (function () {
 
   // ENTER / A / toque: qué significa según dónde estemos.
   function confirm() {
-    if (gpScreen === "champion") { exitRace(); return; }
+    if (gpScreen === "champion") { if (!Podio.skip()) exitRace(); return; }
     if (!isHost) return;                 // avanza el anfitrión
     if (gpScreen === "standings") {
       if (!gp.next()) return;
@@ -545,7 +545,8 @@ const Online = (function () {
     gpScreen = phase;
     if (phase === "champion") {
       renderChampion(gp.standings(), isOnlineHuman,
-        isHost ? "Toca A / ENTER para volver a la sala" : "¡Fin del campeonato!");
+        isHost ? "Toca A / ENTER para volver a la sala" : "¡Fin del campeonato!",
+        (id) => podiumKart(id, racing.map((p) => ({ id: p.char, vehicle: p.vehicle }))));
     } else {
       renderStandings(gp, isOnlineHuman,
         isHost ? "Toca A / ENTER para la siguiente carrera" : "Esperando al anfitrión…");
