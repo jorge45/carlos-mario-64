@@ -246,6 +246,41 @@ const WORLDS = [
       pendientes: true,
     },
   },
+  // ---------------- BOGOTÁ: ciudad al atardecer (copa Ciudades Melas) ----------
+  {
+    id: "bogota",
+    cup: "melas",
+    name: "BOGOTÁ",
+    subtitle: "BOGOTÁ AL ATARDECER",
+    musicVolume: 0.4,
+    roadWidth: 30,
+    // [x, z, altura]. El punto 0 es la meta; la recta del oeste va junto a la
+    // troncal de TransMilenio y el nororiente sube hacia los cerros.
+    build: function () {
+      const P = [
+        [-230,160,3], [-230,90,3], [-230,0,3], [-230,-90,3], [-230,-170,4],
+        [-205,-235,6], [-145,-262,10], [-80,-245,15], [-20,-215,20], [40,-205,25],
+        [90,-240,30], [155,-268,34], [225,-248,36], [258,-185,32], [240,-118,24],
+        [185,-90,18], [112,-95,14], [62,-55,10], [66,10,7], [120,42,6],
+        [200,36,8], [265,70,12], [275,140,18], [235,195,24], [170,192,20],
+        [110,150,12], [45,142,8], [2,185,8], [-5,250,8], [-55,286,6],
+        [-130,290,4], [-200,265,3], [-228,220,3],
+      ];
+      return P.map(([x, z, y]) => new THREE.Vector3(x, y, z));
+    },
+    theme: {
+      sky: ["#44598c", "#d9998a", "#ffd9a0"],     // atardecer bogotano
+      fog: [0xe4c0a8, 320, 1050],
+      hemi: [0xffe6c8, 0x5a5560],
+      grass: ["#77736b", "#87827a"],              // ciudad: andén, no césped
+      wall: ["#c8102e", "#f4f1ea"],
+    },
+    features: {
+      bogota: true,                               // escenario propio (bogota.js)
+      roadColor: 0x8d93a0,
+      pendientes: true,
+    },
+  },
 ];
 
 // ---------- Estado activo (lo que lee race.js) ----------

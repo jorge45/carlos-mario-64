@@ -138,8 +138,8 @@ class Race {
     // así que ponemos el césped MÁS ABAJO que el punto más hondo de la pista
     // para que nunca cubra la carretera ni el kart (antes "el pasto tapaba").
     const features = this.world.features || {};
-    // Manizales y la Comuna 13 traen su propio terreno, que sigue a la pista.
-    const ownLand = !!(features.manizales || features.comuna13);
+    // Manizales, la Comuna 13 y Bogotá traen su propio terreno, que sigue a la pista.
+    const ownLand = !!(features.manizales || features.comuna13 || features.bogota);
     const hasHills = !!features.bigHills || ownLand;
     const GROUND_Y = features.bigHills ? -7 : -0.3;
 
@@ -273,6 +273,7 @@ class Race {
     this.animators = [];   // adornos que se mueven: (dt) => {}
     if (feat.manizales) Manizales.build(this);
     if (feat.comuna13) Comuna13.build(this);
+    if (feat.bogota) Bogota.build(this);
 
     // Vallas publicitarias y tiendas con logos (no en el pueblo navideño de noche)
     if (!this.world.theme.night) {
