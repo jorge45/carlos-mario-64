@@ -99,14 +99,18 @@ class Race {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer = renderer;
+    this._initScene();
+  }
 
+  // Cielo, niebla y luces del mundo (lo usa también la vista previa de mapas)
+  _initScene() {
     const th = this.world.theme;
     const scene = new THREE.Scene();
     scene.background = this._skyTexture();
     scene.fog = new THREE.Fog(th.fog[0], th.fog[1], th.fog[2]);
     this.scene = scene;
 
-    this.maxAniso = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    this.maxAniso = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
 
     const night = !!th.night;
     scene.add(new THREE.HemisphereLight(th.hemi[0], th.hemi[1], night ? 0.85 : 1.05));

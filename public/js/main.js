@@ -48,14 +48,12 @@ function isHuman(id) {
 
 // ---------- COPAS ----------
 // Cada copa corre seguidos (Gran Premio) los mundos que la nombran en su campo
-// `cup`; los que no tienen `cup` son de "COLOMBIA CITY". Las copas bloqueadas
-// ("próximamente") están por hacer. Online se corren todos los mundos.
+// `cup`; los que no tienen `cup` son de "COLOMBIA CITY". El orden de CUPS es el
+// de las cajas en MAP SELECT. Online se corren todos los mundos.
 const cupMaps = (cup) => WORLDS.map((w, i) => i).filter((i) => WORLDS[i].cup === cup);
 const CUPS = [
-  { name: "COLOMBIA CITY", maps: cupMaps(undefined), locked: false },
   { name: "CIUDADES MELAS", maps: cupMaps("melas"), locked: false },
-  { name: "PRÓXIMAMENTE", maps: null, locked: true },
-  { name: "PRÓXIMAMENTE", maps: null, locked: true },
+  { name: "COLOMBIA CITY", maps: cupMaps(undefined), locked: false },
 ];
 
 let gp = null;         // GranPremio en curso (gran-premio.js)
@@ -91,6 +89,7 @@ function showScreen(name) {
   // al salir de la selección, corta la voz del personaje
   if (name !== "select") Sound.stopVoice();
   if (name !== "vehicle") Garage.close();
+  if (name !== "mapselect") MapPreview.close();
   // la canción de fondo y el motor solo suenan en la carrera
   if (name !== "race") { Sound.music.stop(); Sound.engine(null); }
 }
@@ -284,6 +283,8 @@ function backFromVehicle() {
 }
 
 // ---------- MAP SELECT ----------
+document.getElementById("map-go").addEventListener("click", confirmCup);
+
 // Clic en las copas (solo las desbloqueadas)
 document.querySelectorAll("#screen-mapselect .cup-box").forEach((box, i) => {
   box.addEventListener("click", () => {
@@ -298,77 +299,7 @@ function renderMapSelect() {
   boxes.forEach((box, i) => {
     box.classList.toggle("selected", i === cupIndex && !CUPS[i].locked);
   });
-  renderPreviews(CUPS[cupIndex].maps);
-}
-
-// Muestra la vista previa: si la copa tiene varios mapas, dibuja los tres
-// trazados (con su nombre) para ver cómo son las pistas. Si está bloqueada, "?".
-function renderPreviews(maps) {
-  const cont = document.getElementById("map-previews");
-  if (!cont) return;
-  cont.innerHTML = "";
-  const list = maps && maps.length ? maps : [-1];
-  list.forEach((wi) => {
-    const wrap = document.createElement("div");
-    wrap.className = "map-thumb";
-    const cv = document.createElement("canvas");
-    cv.width = 260; cv.height = wi >= 0 && maps.length > 1 ? 110 : 150;
-    wrap.appendChild(cv);
-    if (wi >= 0) {
-      const lb = document.createElement("div");
-      lb.className = "thumb-label";
-      lb.textContent = `${maps.length > 1 ? (maps.indexOf(wi) + 1) + ". " : ""}${WORLDS[wi].subtitle}`;
-      wrap.appendChild(lb);
-    }
-    cont.appendChild(wrap);
-    drawMapPreview(cv, wi);
-  });
-}
-
-// Dibuja el trazado de un mapa en el canvas dado
-function drawMapPreview(cv, worldIndex) {
-  if (!cv) return;
-  const ctx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  if (worldIndex < 0) {
-    ctx.fillStyle = "#1a1030"; ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = "#6a5a9a"; ctx.font = "bold 40px 'Courier New'";
-    ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillText("?", W / 2, H / 2);
-    return;
-  }
-  setWorld(worldIndex);                 // fija la curva del mapa a previsualizar
-  const pts = minimapPoints(180);
-  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (const p of pts) {
-    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
-  }
-  const pad = 16;
-  const sc = Math.min((W - pad * 2) / (maxX - minX), (H - pad * 2) / (maxZ - minZ));
-  const ox = (W - (maxX - minX) * sc) / 2 - minX * sc;
-  const oy = (H - (maxZ - minZ) * sc) / 2 - minZ * sc;
-  const toXY = (x, z) => [x * sc + ox, z * sc + oy];
-
-  // fondo: césped
-  ctx.fillStyle = "#4bb04b"; ctx.fillRect(0, 0, W, H);
-  // cinta de asfalto con grosor proporcional al ancho real de la pista
-  ctx.lineJoin = "round"; ctx.lineCap = "round";
-  const roadPx = Math.max(7, ROAD_WIDTH * sc);
-  const path = () => {
-    ctx.beginPath();
-    pts.forEach((p, i) => { const [X, Y] = toXY(p.x, p.z); i ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
-    ctx.closePath();
-  };
-  ctx.strokeStyle = "#2f2f33"; ctx.lineWidth = roadPx + 3; path(); ctx.stroke();
-  ctx.strokeStyle = "#6a6a70"; ctx.lineWidth = roadPx; path(); ctx.stroke();
-  ctx.strokeStyle = "#ffffff"; ctx.lineWidth = Math.max(1.2, roadPx * 0.12);
-  ctx.setLineDash([5, 7]); path(); ctx.stroke();
-  ctx.setLineDash([]);
-  // punto de salida (rojo)
-  const [sX, sY] = toXY(pts[0].x, pts[0].z);
-  const m = Math.max(4, roadPx * 0.6);
-  ctx.fillStyle = "#e23b3b"; ctx.fillRect(sX - m / 2, sY - m / 2, m, m);
+  MapPreview.show(CUPS[cupIndex].maps);
 }
 
 function confirmCup() {
@@ -589,6 +520,8 @@ window.addEventListener("keydown", (e) => {
       const cur = Math.max(0, unlocked.indexOf(cupIndex));
       if (act === "right") { cupIndex = unlocked[Math.min(unlocked.length - 1, cur + 1)]; renderMapSelect(); }
       if (act === "left") { cupIndex = unlocked[Math.max(0, cur - 1)]; renderMapSelect(); }
+      if (e.code === "ArrowUp" || e.code === "KeyW") MapPreview.step(-1);
+      if (e.code === "ArrowDown" || e.code === "KeyS") MapPreview.step(1);
       if (act === "ok") confirmCup();
       if (act === "back") startVehicleSelect(numPlayers - 1);
       break;

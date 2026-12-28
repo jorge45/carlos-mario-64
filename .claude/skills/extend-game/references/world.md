@@ -51,12 +51,8 @@ A new kind of decoration needs a `_buildX` method and a line in the `if (feat.â€
 
 - `id` is unique. `name` is the title on the world intro; `subtitle` labels the map thumbnail.
 - No music to add: each race picks a random song from `MUSIC_POOL` ([sound.md](sound.md)).
-- Map select stacks one thumbnail per world (`style.css`). From five worlds on, change that rule to two columns:
-
-```css
-.map-previews { display: grid; grid-template-columns: repeat(2, auto); gap: 6px; }
-```
+- Map select (`map-preview.js`) builds a 3D card for each world of the cup from its real scenery. Give it `resumen` (one sentence) and `lugares` (up to three landmarks).
 
 ## Check by eye
 
-Map select, also on a short landscape window: at about 420 px high, five thumbnails in two columns still overlap the key hints, so add a column or shrink the canvas there. Then drive a full lap, including tunnels and ramps.
+Map select: the 3D view and the card show the whole track, also on a short landscape window. Then drive a full lap, including tunnels and ramps.

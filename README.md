@@ -62,6 +62,7 @@ public/                   el juego (lo único que se despliega como estático)
   js/manizales.js         escenario del mundo de Manizales
   js/comuna13.js          escenario del mundo de la Comuna 13
   js/bogota.js            escenario del mundo de Bogotá
+  js/map-preview.js       maquetas 3D de los mapas en la selección
   js/characters3d.js      pilotos en 3D
   js/vehicles3d.js        balinera, mazamorra, mototaxi y domi en 3D
   js/garage.js            vista y miniaturas de la elección de vehículo

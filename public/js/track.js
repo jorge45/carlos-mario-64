@@ -14,6 +14,8 @@ const WORLDS = [
     id: "carlosmario",
     name: "COLOMBIA CITY",
     subtitle: "COLOMBIA CITY",
+    resumen: "Circuito plano y veloz para calentar motores.",
+    lugares: ["Vallas y tiendas", "Retenes"],
     musicVolume: 0.5,
     roadWidth: 34,
     build: function () {
@@ -41,6 +43,8 @@ const WORLDS = [
     id: "lomas",
     name: "MUNDO 2",
     subtitle: "LOMAS Y TÚNELES",
+    resumen: "Lomas y bajadas con dos túneles en el camino.",
+    lugares: ["Túneles", "Colinas"],
     musicVolume: 0.3,
     roadWidth: 36,
     build: function () {
@@ -77,6 +81,8 @@ const WORLDS = [
     id: "estadio",
     name: "MUNDO 3",
     subtitle: "ESTADIO DE LAS ESTATUAS",
+    resumen: "Eses, horquillas y rampas frente a la gradería.",
+    lugares: ["Estatuas doradas", "Fuente", "Rampas"],
     musicVolume: 0.3,
     roadWidth: 38,
     // Trazado complejo inspirado en el mapa: horquillas, eses y rectas.
@@ -131,6 +137,8 @@ const WORLDS = [
     id: "navidad",
     name: "MUNDO 4",
     subtitle: "NAVIDAD COLOMBIANA",
+    resumen: "Pueblo empinado de noche, iluminado para diciembre.",
+    lugares: ["Pólvora", "Años viejos", "Iglesia"],
     musicVolume: 0.5,
     roadWidth: 36,
     // Pueblo de montaña en diciembre: subidas y bajadas EMPINADAS.
@@ -177,6 +185,8 @@ const WORLDS = [
     cup: "melas",                                // Ciudades Melas: no entra en la copa Colombia City
     name: "MANIZALES",
     subtitle: "FALDAS DE MANIZALES",
+    resumen: "Curvas de montaña entre palmas de cera, con el Nevado al fondo.",
+    lugares: ["Catedral Basílica", "Chipre", "Nevado del Ruiz"],
     musicVolume: 0.4,
     roadWidth: 28,                               // más angosta: tiene muchas curvas
     // [x, z, altura] sobre un plano de 556 x 578. El punto 0 es la meta.
@@ -214,6 +224,8 @@ const WORLDS = [
     cup: "melas",
     name: "COMUNA 13",
     subtitle: "LOMAS DE LA COMUNA 13",
+    resumen: "Loma de casas de colores, murales y escaleras eléctricas.",
+    lugares: ["Metrocable", "Murales", "Cristo con ruana"],
     musicVolume: 0.4,
     roadWidth: 28,
     // [x, z, altura] sobre un plano de 560 x 600. El punto 0 es la meta.
@@ -252,6 +264,8 @@ const WORLDS = [
     cup: "melas",
     name: "BOGOTÁ",
     subtitle: "BOGOTÁ AL ATARDECER",
+    resumen: "La capital al atardecer, junto a la troncal del TransMilenio.",
+    lugares: ["Plaza de Bolívar", "Salitre Mágico", "TransMiCable"],
     musicVolume: 0.4,
     roadWidth: 30,
     // [x, z, altura]. El punto 0 es la meta; la recta del oeste va junto a la
