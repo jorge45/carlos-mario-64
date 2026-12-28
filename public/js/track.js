@@ -170,6 +170,44 @@ const WORLDS = [
       ],
     },
   },
+
+  // ---------------- MANIZALES: pueblo de montaña (copa Ciudades Melas) ---------------
+  {
+    id: "manizales",
+    cup: "melas",                                // Ciudades Melas: no entra en la copa Colombia City
+    name: "MANIZALES",
+    subtitle: "FALDAS DE MANIZALES",
+    musicVolume: 0.4,
+    roadWidth: 28,                               // más angosta: tiene muchas curvas
+    // [x, z, altura] sobre un plano de 556 x 578. El punto 0 es la meta.
+    build: function () {
+      const P = [
+        [97,295,4], [97,255,4], [110,228,6], [145,213,12], [192,200,18],
+        [222,170,24], [228,118,31], [234,70,34], [258,50,34], [282,64,32],
+        [292,103,27], [290,148,20], [270,190,12], [261,228,8], [284,255,9],
+        [312,234,15], [336,197,23], [370,172,31], [402,186,34], [430,212,32],
+        [468,224,27], [486,252,21], [474,282,18], [438,291,19], [382,286,26],
+        [350,300,31], [354,326,33], [390,362,28], [430,402,20], [470,445,11],
+        [492,478,7], [476,505,7], [440,509,10], [406,484,17], [374,456,24],
+        [346,420,31], [310,393,36], [262,380,37], [232,357,33], [215,318,28],
+        [192,298,26], [171,312,25], [167,362,21], [168,440,13], [154,470,11],
+        [125,478,10], [101,460,8], [95,420,5], [96,360,4],
+      ];
+      return P.map(([x, z, y]) => new THREE.Vector3((x - 290) * 1.4, y * 1.15, (z - 280) * 1.4));
+    },
+    theme: {
+      sky: ["#2a66b8", "#79aee4", "#dcecfa"],
+      fog: [0xc6dbee, 300, 1000],
+      hemi: [0xffffff, 0x55703f],
+      grass: ["#3f9440", "#4ba64a"],
+      wall: ["#c4362c", "#f3e7bf"],
+    },
+    features: {
+      manizales: true,                            // escenario propio (manizales.js)
+      roadColor: 0x8794a8,                        // asfalto oscuro, como el del plano
+      pendientes: true,                           // las subidas frenan y las bajadas empujan
+    },
+  },
 ];
 
 // ---------- Estado activo (lo que lee race.js) ----------
@@ -197,7 +235,15 @@ function createTrack(index) {
     };
   }
 
-  return { world, curve, frame, point, length: curve.getLength(), half: world.roadWidth / 2 };
+  const length = curve.getLength();
+
+  // Pendiente en u: cuánto sube la pista por cada unidad recorrida.
+  function slope(u) {
+    const du = 2.5 / length;
+    return (frame(u + du).pos.y - frame(u - du).pos.y) / 5;
+  }
+
+  return { world, curve, frame, point, slope, length, half: world.roadWidth / 2 };
 }
 
 let TRACK, WORLD, ROAD_WIDTH, ROAD_HALF, TRACK_LENGTH;

@@ -47,12 +47,13 @@ function isHuman(id) {
 }
 
 // ---------- COPAS ----------
-// La copa "COLOMBIA CITY" corre todos los mundos seguidos (Gran Premio),
-// incluido el Mundo 4 de Navidad. Las demás copas quedan bloqueadas
-// ("próximamente") mientras se terminan de hacer.
+// Cada copa corre seguidos (Gran Premio) los mundos que la nombran en su campo
+// `cup`; los que no tienen `cup` son de "COLOMBIA CITY". Las copas bloqueadas
+// ("próximamente") están por hacer. Online se corren todos los mundos.
+const cupMaps = (cup) => WORLDS.map((w, i) => i).filter((i) => WORLDS[i].cup === cup);
 const CUPS = [
-  { name: "COLOMBIA CITY", maps: WORLDS.map((w, i) => i), locked: false },
-  { name: "PRÓXIMAMENTE", maps: null, locked: true },
+  { name: "COLOMBIA CITY", maps: cupMaps(undefined), locked: false },
+  { name: "CIUDADES MELAS", maps: cupMaps("melas"), locked: false },
   { name: "PRÓXIMAMENTE", maps: null, locked: true },
   { name: "PRÓXIMAMENTE", maps: null, locked: true },
 ];

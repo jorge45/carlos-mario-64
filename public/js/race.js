@@ -137,8 +137,11 @@ class Race {
     // ¿esta pista tiene lomas? (Mundo 2). Con lomas, el relieve baja bastante,
     // así que ponemos el césped MÁS ABAJO que el punto más hondo de la pista
     // para que nunca cubra la carretera ni el kart (antes "el pasto tapaba").
-    const hasHills = !!(this.world.features && this.world.features.bigHills);
-    const GROUND_Y = hasHills ? -7 : -0.3;
+    const features = this.world.features || {};
+    // Manizales tiene su propio terreno (manizales.js), que sigue a la pista.
+    const ownLand = !!features.manizales;
+    const hasHills = !!features.bigHills || ownLand;
+    const GROUND_Y = features.bigHills ? -7 : -0.3;
 
     // Césped
     const grassTex = this._grassTexture();
@@ -148,10 +151,11 @@ class Race {
     );
     grass.rotation.x = -Math.PI / 2;
     grass.position.y = GROUND_Y;
-    this.scene.add(grass);
+    if (!ownLand) this.scene.add(grass);
 
     // Carretera como cinta a lo largo de la curva
-    const segs = 420;
+    // una pista larga y con lomas necesita más tramos para no facetarse
+    const segs = ownLand ? Math.round(TRACK_LENGTH / 3) : 420;
     const roadTex = this._roadTexture();
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.wrapS = THREE.ClampToEdgeWrapping;
@@ -219,7 +223,7 @@ class Race {
     }
 
     this.scene.add(this._mesh(positions, uvs, indices,
-      new THREE.MeshLambertMaterial({ map: roadTex }), 0.01));
+      new THREE.MeshLambertMaterial({ map: roadTex, color: features.roadColor || 0xffffff }), 0.01));
 
     const rumbleMat = new THREE.MeshLambertMaterial({ map: this._rumbleTexture() });
     rumbleMat.map.wrapS = THREE.RepeatWrapping;
@@ -249,10 +253,10 @@ class Race {
     this._buildStartLights();
 
     // Árboles, arbustos y flores
-    this._buildTrees();
-
-    // Montañas de fondo, nubes y flores
-    this._buildScenery();
+    if (!ownLand) {
+      this._buildTrees();
+      this._buildScenery();   // montañas de fondo, nubes y flores
+    }
 
     // Adornos especiales del mundo activo
     const feat = this.world.features || {};
@@ -266,12 +270,13 @@ class Race {
     if (feat.christmas) this._buildChristmasTown();
     if (feat.anoViejos) this._buildAnoViejos(feat.anoViejos);
     if (feat.fireworks) this._buildFireworks();
+    if (feat.manizales) Manizales.build(this);
 
     // Vallas publicitarias y tiendas con logos (no en el pueblo navideño de noche)
     if (!this.world.theme.night) {
       this._loadAds();
       this._buildBillboards();
-      this._buildStores();
+      if (!ownLand) this._buildStores();   // en Manizales no caben entre curvas
     }
 
     // Retenes de la patria: controles de policía repartidos por la pista
@@ -299,6 +304,9 @@ class Race {
       const u = i / count;
       const side = i % 2 === 0 ? 1 : -1;
       const { f, x: bx, y: ey, z: bz } = trackPoint(u, dist * side);
+      // en pistas serpenteantes, no plantar la valla sobre otra curva
+      if (this.world.features.manizales && (this._nearTrack(bx, bz, ROAD_HALF + 5) ||
+          this.landmarks.some((m) => Math.hypot(m.x - bx, m.z - bz) < m.r + 30))) continue;
       const group = new THREE.Group();
       // postes
       const postGeo = new THREE.BoxGeometry(0.5, H, 0.5);
@@ -410,7 +418,7 @@ class Race {
     chevTex.wrapS = THREE.RepeatWrapping; chevTex.repeat.set(2, 1);
     chevTex.anisotropy = this.maxAniso;
     const topMat = new THREE.MeshLambertMaterial({ map: chevTex });
-    const W = ROAD_WIDTH * 0.72, Lr = 12, H = 1.8;             // ancho, largo, alto
+    const W = ROAD_WIDTH * 0.72, Lr = RAMP_LENGTH, H = RAMP_HEIGHT;   // ancho, largo, alto
 
     for (const u of ramps) {
       const f = trackFrame(u);
@@ -1408,6 +1416,9 @@ class Race {
   _buildKarts() {
     for (const r of this.racers) {
       r.kart = this._makeKart(r);
+      r.kart.group.rotation.order = "YXZ";   // rumbo, luego cabeceo y por último ladeo
+      // media trocha: cuánto se hunde una llanta si el carro se ladea
+      r.kart.halfTrack = Math.max(...r.kart.wheels.map((w) => Math.abs(w.position.x))) + 0.12;
       this.scene.add(r.kart.group);
     }
     for (const P of this.viewers) {
@@ -1927,10 +1938,24 @@ class Race {
   }
 
   _poseKarts() {
-    for (const { kart, pose, speed, wheelSteer } of this.racers) {
-      kart.group.position.set(pose.x, pose.y, pose.z);
-      kart.group.rotation.y = pose.yaw;
-      kart.group.rotation.z = pose.roll;
+    const track = this.sim.track;
+    for (const { kart, pose, speed, wheelSteer, progress, lateral, air } of this.racers) {
+      // El carro se acomoda a la pendiente: si no, en subidas y bajadas las
+      // llantas quedan enterradas. Depende de hacia dónde mire (trompos incluidos).
+      const u = ((progress % 1) + 1) % 1;
+      // sobre la cuña de una rampa también se inclina
+      const onRamp = !air && this.sim._rampHeight(u, lateral) > 0;
+      const slope = track.slope(u) + (onRamp ? RAMP_HEIGHT / RAMP_LENGTH : 0);
+      const { x: tx, z: tz } = track.frame(u).tangent;
+      const flat = Math.hypot(tx, tz);
+      const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
+      const pitch = -Math.atan(slope * (sin * tx + cos * tz) / flat);
+      const bank = Math.atan(slope * (cos * tx - sin * tz) / flat);
+      // al ladearse rota sobre el centro: se sube lo que bajaría la llanta de adentro
+      const lift = Math.abs(Math.sin(pose.roll)) * kart.halfTrack * pose.scale + 0.04;
+
+      kart.group.position.set(pose.x, pose.y + lift, pose.z);
+      kart.group.rotation.set(pitch, pose.yaw, pose.roll + bank);
       kart.group.scale.setScalar(pose.scale);
       for (const w of kart.wheels) {
         w.rotation.x += speed * 0.03;
@@ -2058,9 +2083,10 @@ class Race {
   // orbitar como un remolino.
   _chaseTarget(P) {
     const g = P.pose, { x: dx, z: dz } = P.pos.tangent;
+    const rise = this.sim.track.slope(P.u);   // la cámara acompaña la loma
     return {
-      pos: new THREE.Vector3(g.x - dx * 11, g.y + 6, g.z - dz * 11),
-      look: new THREE.Vector3(g.x + dx * 14, g.y + 2.2, g.z + dz * 14),
+      pos: new THREE.Vector3(g.x - dx * 11, g.y + 6 - rise * 7, g.z - dz * 11),
+      look: new THREE.Vector3(g.x + dx * 14, g.y + 2.2 + rise * 9, g.z + dz * 14),
     };
   }
 

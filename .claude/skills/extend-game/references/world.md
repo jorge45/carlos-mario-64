@@ -1,6 +1,6 @@
 # Worlds
 
-Append an object to `WORLDS` in `public/js/track.js`. The Grand Prix cup and online play include every world automatically (`CUPS` in `main.js`), so each new world makes the cup one race longer.
+Append an object to `WORLDS` in `public/js/track.js`. A world without `cup` joins the COLOMBIA CITY cup; give it `cup: "name"` and add that cup to `CUPS` in `main.js` (and a `.cup-box` in `index.html`) to race it on its own. Online play runs every world.
 
 ```js
 {
@@ -37,6 +37,8 @@ Append an object to `WORLDS` in `public/js/track.js`. The Grand Prix cup and onl
 | `fountain` | `{x, z, radius}` |
 | `anoViejos` | `[{u, side: 1\|-1, scale}]` |
 | `bigHills`, `buildings`, `christmas`, `fireworks` | `true` |
+| `pendientes` | `true`: uphill slows and downhill speeds up (`race-sim.js`) |
+| `manizales` | `true`: own terrain that follows the road, town and landmarks (`manizales.js`); `roadColor` tints the asphalt |
 | `theme.night` | `true` (in `theme`) |
 
 A new kind of decoration needs a `_buildX` method and a line in the `if (feat.…)` block of `race.js`. `ramps` also change the physics (`race-sim.js`); a new feature that affects driving goes there too.

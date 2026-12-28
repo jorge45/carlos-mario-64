@@ -59,6 +59,7 @@ public/                   el juego (lo único que se despliega como estático)
   js/race-net.js          fotos de la carrera por red y predicción del invitado
   js/race-effects.js      quién oye y ve cada cosa que pasa en la carrera
   js/race.js              la carrera en pantalla (mundo, karts, cámaras, HUD)
+  js/manizales.js         escenario del mundo de Manizales
   js/characters3d.js      pilotos en 3D
   js/vehicles3d.js        balinera, mazamorra, mototaxi y domi en 3D
   js/garage.js            vista y miniaturas de la elección de vehículo

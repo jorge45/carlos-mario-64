@@ -40,6 +40,10 @@ const RETEN_SPOTS = [
 const ITEM_ROWS = [0.12, 0.28, 0.44, 0.60, 0.76, 0.92];
 const ITEM_LANES = [-10, 0, 10];
 
+// Paneles-rampa (race.js dibuja la cuña con estas medidas)
+const RAMP_LENGTH = 12;
+const RAMP_HEIGHT = 1.8;
+
 const NO_INPUT = { accel: false, brake: false, left: false, right: false, use: false };
 
 class RaceSim {
@@ -163,7 +167,7 @@ class RaceSim {
     // destello de la superestrella (invencible) o encogido por rempálago
     const flash = r.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
     r.pose = {
-      x, y: y + airHeight(r.air), z,
+      x, y: y + (r.air ? airHeight(r.air) : this._rampHeight(r.u, r.lateral)), z,
       // trompo al recibir un impacto + giro del volante para que se sienta carro
       yaw: Math.atan2(f.tangent.x, f.tangent.z) + r.steerYaw + (r.spin > 0 ? r.spinAngle : 0),
       roll: r.heading,        // banqueo hacia el lado del giro
@@ -249,6 +253,7 @@ class RaceSim {
     let maxSpeed = MAX_SPEED;
     if (boosting) maxSpeed = MAX_SPEED * 1.5;
     if (P.slow > 0) maxSpeed *= 0.5;   // rempálago / bandeja paisa de otro jugador
+    maxSpeed *= this._grade(P.u);
 
     if (boosting) P.speed += ACCEL * 1.6 * dt;
     else if (input.accel) P.speed += ACCEL * dt;
@@ -291,8 +296,8 @@ class RaceSim {
       }
     }
     if (!P.air && this._crossesRamp(P, dt)) {
-      P.air = jump(12, 42);                    // pequeño y visible (~1.7 de alto)
-      this._emit("jump", { who: P.index });
+      P.air = this._takeOff(P, 12, 42);        // pequeño y visible
+      if (P.speed > MAX_SPEED * 0.3) this._emit("jump", { who: P.index });
     }
     P.lastU = P.u;
     P.u += (P.speed * dt) / this.track.length;
@@ -333,11 +338,40 @@ class RaceSim {
     return f1.tangent.clone().sub(f0.tangent).dot(f0.normal);
   }
 
+  // Cuánto frena (subida) o empuja (bajada) la pendiente en los mundos que la usan.
+  _grade(u) {
+    const features = this.track.world.features || {};
+    if (!features.pendientes) return 1;
+    return 1 - Math.max(-0.18, Math.min(0.18, this.track.slope(u))) * 0.9;
+  }
+
+  // Se salta al llegar al FINAL de la cuña, que es su parte alta.
   _crossesRamp(r, dt) {
     const ramps = this.track.world.features && this.track.world.features.ramps;
-    if (!ramps || !(r.speed > MAX_SPEED * 0.3)) return false;
+    if (!ramps || !(r.speed > 0)) return false;
     const nextU = r.u + (r.speed * dt) / this.track.length;
-    return ramps.some((ramp) => crossedU(r.lastU, nextU, ramp));
+    const end = RAMP_LENGTH / 2 / this.track.length;
+    return ramps.some((ramp) => crossedU(r.lastU, nextU, ramp + end));
+  }
+
+  // Altura de la cuña bajo un kart: sin esto las llantas la atraviesan.
+  _rampHeight(u, lateral) {
+    const ramps = this.track.world.features && this.track.world.features.ramps;
+    if (!ramps || Math.abs(lateral) > this.track.half * 0.72 + 1) return 0;
+    for (const ramp of ramps) {
+      let d = (((u - ramp) % 1) + 1) % 1;
+      if (d > 0.5) d -= 1;
+      const along = d * this.track.length / RAMP_LENGTH + 0.5;   // 0 entrada, 1 salida
+      if (along >= 0 && along <= 1) return along * RAMP_HEIGHT;
+    }
+    return 0;
+  }
+
+  // El salto arranca a la altura de la cuña (si el kart iba sobre ella). Despacio
+  // no hay impulso: solo cae.
+  _takeOff(r, vy, g) {
+    const from = Math.abs(r.lateral) > this.track.half * 0.72 + 1 ? 0 : RAMP_HEIGHT;
+    return jump(r.speed > MAX_SPEED * 0.3 ? vy : 0, g, from);
   }
 
   // ---------------- Rivales ----------------
@@ -347,7 +381,7 @@ class RaceSim {
     for (const r of this.rivals) {
       // velocidad objetivo = más alta que el jugador, pero frenando en curvas
       const curveSlow = Math.max(0.92, 1 - Math.abs(this._curveAt(r.u)) * 4);
-      let target = MAX_SPEED * r.skill * curveSlow;
+      let target = MAX_SPEED * r.skill * curveSlow * this._grade(r.u);
 
       // "goma elástica": el rival que va detrás del jugador acelera para
       // alcanzarlo; el que va muy adelante se modera. Carrera siempre peleada.
@@ -369,7 +403,7 @@ class RaceSim {
         r.air.t += dt;
         if (r.air.t >= r.air.dur) r.air = null;
       } else if (this._crossesRamp(r, dt)) {
-        r.air = jump(10, 44);
+        r.air = this._takeOff(r, 10, 44);
       }
       r.lastU = r.u;
 
@@ -636,12 +670,14 @@ function near(a, b, radius2) {
   return dx * dx + dz * dz < radius2;
 }
 
-// Salto parabólico con velocidad inicial vy y gravedad g
-function jump(vy, g) { return { t: 0, dur: (2 * vy) / g, vy, g }; }
+// Salto parabólico con velocidad inicial vy, gravedad g y altura de partida
+function jump(vy, g, from = 0) {
+  return { t: 0, dur: (vy + Math.sqrt(vy * vy + 2 * g * from)) / g, vy, g, from };
+}
 
 // Altura de un salto en curso; 0 si está en el suelo
 function airHeight(air) {
-  return air ? Math.max(0, air.vy * air.t - 0.5 * air.g * air.t * air.t) : 0;
+  return air ? Math.max(0, air.from + air.vy * air.t - 0.5 * air.g * air.t * air.t) : 0;
 }
 
 // ¿se cruzó 'target' al pasar de prev a cur (con wrap 1→0)?

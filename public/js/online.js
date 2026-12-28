@@ -316,7 +316,7 @@ const Online = (function () {
   // El host arranca el campeonato: reinicia puntos y lanza la 1ª carrera.
   function hostStart() {
     if (!isHost || !myChar) return;
-    gp = new GranPremio(CUPS[0].maps);     // los mismos mundos que la copa local
+    gp = new GranPremio(WORLDS.map((w, i) => i));   // todos los mundos, seguidos
     hostStartRace();
   }
 
@@ -433,7 +433,7 @@ const Online = (function () {
         "color:#ffe600;font:800 22px system-ui,sans-serif;letter-spacing:1px;";
       document.body.appendChild(el);
     }
-    const maps = CUPS[0].maps;
+    const maps = WORLDS.map((w, i) => i);
     el.innerHTML = `<div style="font-size:46px">🏁</div><div>CARGANDO CARRERA ${maps.indexOf(world) + 1} DE ${maps.length}…</div>`;
     el.style.display = "flex";
   }
