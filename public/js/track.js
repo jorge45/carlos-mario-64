@@ -295,6 +295,50 @@ const WORLDS = [
       pendientes: true,
     },
   },
+  // ---------------- CALI: salsa, lomas y túneles de grafiti (copa Ciudades Melas) ------
+  {
+    id: "cali",
+    cup: "melas",
+    name: "CALI",
+    subtitle: "CALI, LA SUCURSAL DEL CIELO",
+    resumen: "Salsa en las calles, lomas y túneles llenos de grafitis.",
+    lugares: ["Calle del Sabor", "La Ermita", "El Gato del Río"],
+    musicVolume: 0.45,
+    // En Cali suena al azar una de estas, con el reproductor oficial de YouTube
+    youtube: [
+      "4XctaL5aHPg",                              // Las caleñas son como las flores, The Latin Brothers
+      "wwh3umSa2vE",                              // Del puente para allá, Grupo Niche
+      "hQQGqP_h8-w",                              // Somos una ola de candela (Pa' Cali), Tirso Duarte
+    ],
+    music: "sonidos/cali_salsa.mp3",              // respaldo si YouTube no carga o no deja
+    roadWidth: 30,
+    // [x, z, altura]. El punto 0 es la meta, en la recta de la Calle del Sabor.
+    build: function () {
+      const P = [
+        [-220,150,4], [-220,80,4], [-220,0,4], [-222,-75,7], [-215,-145,16], [-180,-205,28],
+        [-115,-235,40], [-40,-228,44], [10,-190,36], [35,-135,20], [75,-105,10], [135,-110,8],
+        [185,-150,12], [245,-185,22], [310,-160,30], [335,-95,26], [320,-25,14], [265,5,8],
+        [190,10,6], [115,0,8], [55,20,14], [50,75,24], [95,110,32], [170,110,28],
+        [250,115,16], [295,160,8], [280,230,6], [215,262,14], [130,250,26], [60,205,30],
+        [-5,200,20], [-55,250,10], [-125,280,5], [-190,262,4], [-218,215,4],
+      ];
+      return P.map(([x, z, y]) => new THREE.Vector3(x, y, z));
+    },
+    theme: {
+      sky: ["#3b3f8f", "#f0806a", "#ffd27a"],     // atardecer caleño
+      fog: [0xf2b088, 320, 1050],
+      hemi: [0xffe0bc, 0x6a5a60],
+      grass: ["#4f8f3c", "#5d9c44"],
+      wall: ["#e0252f", "#ffc21a", "#12b5c9"],
+    },
+    features: {
+      cali: true,                                 // escenario propio (cali.js)
+      tunnels: [{ u0: 0.31, u1: 0.4 }, { u0: 0.74, u1: 0.81 }],
+      ramps: [0.56, 0.93],
+      roadColor: 0x9298a6,
+      pendientes: true,
+    },
+  },
 ];
 
 // ---------- Estado activo (lo que lee race.js) ----------

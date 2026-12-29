@@ -259,30 +259,106 @@ const Sound = (function () {
   let userPaused = false;      // true si el jugador la apagó a propósito
   const button = document.getElementById("music-toggle");
 
+  // ---------- Canciones de YouTube (world.youtube) ----------
+  // Suenan con el reproductor oficial, que tiene que estar a la vista (mínimo
+  // 200x200). Si no carga o el video no deja insertarse, entra la música propia.
+  let tube = null;             // { box, player, ready, paused, timer }
+  let youtubeApi = null;
+  function loadYoutube() {
+    youtubeApi ||= new Promise((resolve, reject) => {
+      window.onYouTubeIframeAPIReady = resolve;
+      const script = document.createElement("script");
+      script.src = "https://www.youtube.com/iframe_api";
+      script.onerror = () => { youtubeApi = null; script.remove(); reject(new Error("sin YouTube")); };
+      document.head.appendChild(script);
+    });
+    return youtubeApi;
+  }
+  function stopYoutube() {
+    if (!tube) return;
+    clearTimeout(tube.timer);
+    try { tube.player?.destroy(); } catch (_) {}
+    tube.box.remove();
+    tube = null;
+  }
+  function playYoutube(id, volume, fallback) {
+    const box = document.createElement("div");
+    box.id = "youtube-music";
+    box.appendChild(document.createElement("div"));
+    document.getElementById("screen-race").appendChild(box);
+    const mine = (tube = { box, player: null, ready: false, paused: userPaused });
+    const giveUp = () => { if (tube === mine) { stopYoutube(); fallback(); } };
+    mine.timer = setTimeout(giveUp, 8000);
+    loadYoutube().then(() => {
+      if (tube !== mine) return;           // ya terminó la carrera
+      mine.player = new YT.Player(box.firstChild, {
+        width: 200, height: 200, videoId: id,
+        playerVars: { autoplay: mine.paused ? 0 : 1, loop: 1, playlist: id, playsinline: 1, rel: 0 },
+        events: {
+          onReady: () => {
+            clearTimeout(mine.timer);
+            mine.ready = true;
+            mine.player.setVolume(Math.round(volume * 100));
+            if (!mine.paused) mine.player.playVideo();
+            paintButton();
+          },
+          onError: giveUp,
+        },
+      });
+    }).catch(giveUp);
+  }
+
   function paintButton() {
-    const off = song.paused || song.muted;
+    const off = tube ? tube.paused : song.paused || song.muted;
     button.textContent = off ? "🔇" : "🔊";
     button.classList.toggle("muted", off);
   }
 
   const music = {
-    pick() {
+    // Un mundo con "music" suena siempre con la suya; los demás, al azar.
+    pick(worldIndex) {
+      const videos = WORLDS[worldIndex]?.youtube;
+      if (videos) {
+        const options = videos.filter((v) => "youtube:" + v !== lastSong);
+        return (lastSong = "youtube:" + options[(Math.random() * options.length) | 0]);
+      }
+      const own = WORLDS[worldIndex]?.music;
+      if (own) return (lastSong = own);
       const options = MUSIC_POOL.filter((s) => s !== lastSong);
       return (lastSong = options[(Math.random() * options.length) | 0]);
     },
     // El mundo solo decide el volumen (musicVolume en track.js). Online, el
     // anfitrión elige la pista para que TODA la sala oiga la misma.
-    start(worldIndex, src = music.pick()) {
+    start(worldIndex, src = music.pick(worldIndex)) {
       lastSong = src;
-      song.volume = WORLDS[worldIndex]?.musicVolume ?? 0.5;
+      stopYoutube();
+      song.pause();
+      const world = WORLDS[worldIndex];
+      // online la canción llega por la red: solo se aceptan las del mundo
+      const video = src.startsWith("youtube:") ? src.slice(8) : null;
+      if (video) {
+        const own = () => music.start(worldIndex, world.music);
+        if (!world?.youtube?.includes(video)) return own();
+        ensureContext();
+        playYoutube(video, world.musicVolume, own);
+        paintButton();
+        return;
+      }
+      song.volume = world?.musicVolume ?? 0.5;
       song.src = src;
       song.load();
       ensureContext();
       if (userPaused) return;             // si el jugador la apagó, respétalo
       song.play().then(paintButton).catch(() => {});
     },
-    stop() { song.pause(); paintButton(); },
+    stop() { stopYoutube(); song.pause(); paintButton(); },
     toggle() {
+      if (tube) {
+        userPaused = tube.paused = !tube.paused;
+        if (tube.ready) tube.player[tube.paused ? "pauseVideo" : "playVideo"]();
+        paintButton();
+        return;
+      }
       userPaused = !song.paused;
       if (userPaused) song.pause(); else song.play().catch(() => {});
       paintButton();

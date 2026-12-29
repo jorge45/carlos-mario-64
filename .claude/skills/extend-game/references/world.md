@@ -41,6 +41,7 @@ Append an object to `WORLDS` in `public/js/track.js`. A world without `cup` join
 | `manizales` | `true`: own terrain that follows the road, town and landmarks (`manizales.js`); `roadColor` tints the asphalt |
 | `comuna13` | `true`: same kind of own terrain, hillside barrio and moving cable car and metro (`comuna13.js`) |
 | `bogota` | `true`: same kind of own terrain, city with TransMilenio, TransMiCable and landmarks (`bogota.js`) |
+| `cali` | `true`: same kind of own terrain, salsa dancers, MIO, landmarks and graffiti tunnels taken from `tunnels` (`cali.js`) |
 | `theme.night` | `true` (in `theme`) |
 
 A new kind of decoration needs a `_buildX` method and a line in the `if (feat.…)` block of `race.js`. `ramps` also change the physics (`race-sim.js`); a new feature that affects driving goes there too.
@@ -50,7 +51,7 @@ A new kind of decoration needs a `_buildX` method and a line in the `if (feat.�
 ## Fields and menus
 
 - `id` is unique. `name` is the title on the world intro; `subtitle` labels the map thumbnail.
-- No music to add: each race picks a random song from `MUSIC_POOL` ([sound.md](sound.md)).
+- Each race picks a random song from `MUSIC_POOL` ([sound.md](sound.md)); a world with `music: "sonidos/x.mp3"` always plays that one, and a world with `youtube: [videoId, …]` plays one of those in a visible player, using `music` as fallback.
 - Map select (`map-preview.js`) builds a 3D card for each world of the cup from its real scenery. Give it `resumen` (one sentence) and `lugares` (up to three landmarks).
 
 ## Check by eye

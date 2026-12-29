@@ -402,6 +402,11 @@ body:has(#screen-promo.active) #touch-pad { display: none !important; }
   font-family: inherit;
 }
 .map-card canvas { width: 100%; height: auto; display: block; }
+/* acostado, las tarjetas se encogen para que las cuatro quepan sin desplazar */
+@media (orientation: landscape) {
+  .map-card { flex: 0 1 auto; min-height: 0; }
+  .map-card canvas { height: 100%; object-fit: cover; }
+}
 .map-card.selected { border-color: #c9ff3d; box-shadow: 0 0 12px #c9ff3d; }
 .map-card-name {
   position: absolute;
@@ -1328,4 +1333,17 @@ body:has(#screen-promo.active) #touch-pad { display: none !important; }
   body:has(#screen-mapselect.active) #remote-panel:not(.collapsed) { width: 160px; padding: 10px; }
   body:has(#screen-mapselect.active) #remote-panel .rp-url { display: none; }
   body:has(#screen-mapselect.active) #remote-panel .rp-title { font-size: 9px; padding: 0 12px; }
+}
+
+/* Reproductor de YouTube de la carrera (bajo el cronómetro) */
+#youtube-music {
+  position: absolute;
+  right: 10px;
+  top: 64px;
+  z-index: 30;
+  width: 200px;
+  height: 200px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #000;
 }

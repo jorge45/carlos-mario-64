@@ -450,7 +450,7 @@ const Online = (function () {
     const msg = {
       t: "start", world: gp.world, grid: gp.grid(),
       roster: roster.map((p) => ({ ...p, char: p.char || spare.shift().id })),
-      music: Sound.music.pick(),   // toda la sala oye la misma canción
+      music: Sound.music.pick(gp.world),   // toda la sala oye la misma canción
     };
     send(msg);
     beginNetRace(msg);
