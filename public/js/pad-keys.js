@@ -35,6 +35,10 @@ const PAD_KEYS = {
   },
 };
 
+// Inclinación horizontal del joystick (-1 a 1) de cada jugador. Las flechas solo
+// dicen sí o no; en carrera el carro gira según este valor.
+const PAD_STICK = { 1: 0, 2: 0 };
+
 function createPadKeys() {
   // Varios botones pueden mapear a la misma tecla (p.ej. UP y A -> ArrowUp).
   // Solo emitimos keydown al pasar de 0->1 y keyup al pasar de 1->0, para que

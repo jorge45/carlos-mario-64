@@ -26,7 +26,7 @@ function snapshotOf(sim) {
     return row;
   });
   const p = sim.players.map((P) => {
-    const o = { u: r3(P.u), lat: r2(P.lateral), l: P.laps };
+    const o = { u: r3(P.u), lat: r2(P.lateral), a: r3(P.angle), l: P.laps };
     if (P.heldPower) o.h = P.heldPower.id;
     if (P.boost > 0) o.bo = r2(P.boost);
     if (P.star > 0) o.st = r2(P.star);
@@ -91,7 +91,7 @@ class RaceReplica {
       this._reconcile(mine, dt);           // corrige deriva (choques, ítems)
       sim.place(own);
     } else {
-      own.u = mine.u; own.lateral = mine.lat;
+      own.u = mine.u; own.lateral = mine.lat; own.angle = mine.a;
       own.pos = sim.track.frame(own.u);    // la cámara sigue mirando hacia la pista
       own.speed = sim.racing ? MAX_SPEED * 0.72 : 0;   // crucero tras la meta (motor y ruedas)
     }
@@ -162,6 +162,11 @@ class RaceReplica {
     const adl = Math.abs(dlat);
     if (adl > 8) P.lateral += dlat;            // empujón lateral enorme: iguala
     else if (adl > 3) P.lateral += dlat * k;   // empujón lateral fuerte: suave
+    // El rumbo: con el volante quieto se acerca despacio; girando manda lo local,
+    // salvo un desfase enorme.
+    const da = pm.a - P.angle;
+    if (Math.abs(da) > 0.6) P.angle = pm.a;
+    else if (Math.abs(P.wheelSteer) < 0.05) P.angle += da * Math.min(1, dt * 2);
   }
 }
 

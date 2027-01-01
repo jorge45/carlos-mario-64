@@ -296,6 +296,15 @@
       }
     }
 
+    // Inclinación del joystick, para girar proporcional. Solo si cambió.
+    let stickX = 0;
+    function sendStick(x) {
+      const v = Math.round(x * 50) / 50;
+      if (v === stickX) return;
+      stickX = v;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: "axis", x: v }));
+    }
+
     // ---- Entrada multitáctil real con Pointer Events ----
     const buttons = new Map();
     document.querySelectorAll("[data-control]").forEach((b) => buttons.set(b.dataset.control, b));
@@ -345,11 +354,12 @@
       let cx = 0, cy = 0, radius = 0;
       const held = { LEFT: false, RIGHT: false, UP: false, DOWN: false };
       const DEAD = 0.34; // zona muerta central (fracción del radio)
+      const DEAD_Y = 0.6; // acelerar / frenar
 
       function apply(dx, dy) {
         const want = {
           RIGHT: dx > DEAD, LEFT: dx < -DEAD,
-          UP: dy < -DEAD, DOWN: dy > DEAD,
+          UP: dy < -DEAD_Y, DOWN: dy > DEAD_Y,
         };
         for (const dir of DIRS) {
           if (want[dir] && !held[dir]) { held[dir] = true; press(dir); }
@@ -367,6 +377,7 @@
         if (pointerId !== null) { detachWindow(); pointerId = null; }
         el.classList.remove("is-pressed");
         moveKnob(0, 0);
+        sendStick(0);
         for (const dir of DIRS) if (held[dir]) { held[dir] = false; release(dir); }
       }
 
@@ -377,6 +388,7 @@
         const mag = Math.hypot(dx, dy);
         if (mag > 1) { dx /= mag; dy /= mag; }
         moveKnob(dx, dy);
+        sendStick(dx);
         apply(dx, dy);
         if (e.cancelable) e.preventDefault();
       }

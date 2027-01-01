@@ -51,7 +51,10 @@
       if (msg.t === "btn") {
         if (msg.p) pressButton(msg.b, msg.slot);
         else releaseButton(msg.b, msg.slot);
+      } else if (msg.t === "axis") {
+        PAD_STICK[msg.slot === 2 ? 2 : 1] = msg.x;
       } else if (msg.t === "presence" && msg.role === "pad") {
+        PAD_STICK[1] = PAD_STICK[2] = 0;   // si alguien se va, nadie queda girando
         padConnected = msg.count > 0;
         updateBadge();
       }
@@ -59,6 +62,7 @@
 
     ws.onclose = () => {
       padConnected = false;
+      PAD_STICK[1] = PAD_STICK[2] = 0;
       releaseAll();
       updateBadge();
       setTimeout(connect, 1200);

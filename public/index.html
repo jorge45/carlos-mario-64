@@ -23,7 +23,7 @@
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
 </script>
-<link rel="stylesheet" href="style.css?v=68" />
+<link rel="stylesheet" href="style.css?v=70" />
 </head>
 <body>
   <!-- Google Tag Manager (noscript) -->
@@ -46,23 +46,24 @@
       <div class="promo">
         <div class="promo-main">
           <img class="promo-logo" src="assets/ui/jovex-logo.svg" alt="Jovex" />
-          <h1 class="promo-title">¿Buscas trabajo que se <em>adapte a tu tiempo</em>?</h1>
-          <p class="promo-sub">Y además sumar experiencia laboral. <strong>Regístrate: te ayudamos a conectar con oportunidades de trabajo.</strong></p>
+          <p class="promo-hook">¿Estudias o trabajas?</p>
+          <h1 class="promo-title">¿Necesitas <em>ingresos extra?</em></h1>
+          <p class="promo-sub">¡Aquí <strong>consigues empleo</strong>!</p>
           <ol class="promo-steps">
-            <li><b>1</b><span>Te registras</span></li>
-            <li><b>2</b><span>Le das «Mi interés» a la vacante</span></li>
-            <li><b>3</b><span>¡Y listo! Eso es todo</span></li>
+            <li><b>1</b><span>Regístrate</span></li>
+            <li><b>2</b><span>Dale «Mi interés»</span></li>
+            <li><b>3</b><span>¡Listo!</span></li>
           </ol>
-          <a id="promo-register" class="promo-cta" href="https://jovex.io/" target="_blank" rel="noopener">¡REGÍSTRATE AQUÍ!</a>
-          <div class="promo-url">jovex.io</div>
+          <a id="promo-register" class="promo-cta" href="https://jovex.io/" target="_blank" rel="noopener">¡QUIERO EMPLEO! <i aria-hidden="true">➜</i></a>
           <a class="promo-hire" href="https://app.jovex.io/" target="_blank" rel="noopener">
-            <b>¿Quieres contratar a alguien?</b>
-            <span>También lo puedes hacer: cubre tu vacante en menos de <em>24 horas</em> en promedio. ▶</span>
+            <span>¿Necesitas personal? <b>¡Contrata en minutos!</b></span>
+            <strong>CONTRATAR ➜</strong>
           </a>
         </div>
         <a class="promo-qr" href="https://app.jovex.io/" target="_blank" rel="noopener">
+          <span class="promo-qr-tag">¡ESCANEA YA!</span>
           <img src="assets/ui/jovex-qr.svg" alt="Código QR para registrarte en Jovex" />
-          <span>ESCANEA Y REGÍSTRATE</span>
+          <span>Regístrate desde tu celular</span>
         </a>
         <div class="promo-foot">
         <nav class="promo-social" aria-label="Redes sociales de Jovex">
@@ -73,6 +74,7 @@
           <a href="https://www.linkedin.com/company/jovex-co" target="_blank" rel="noopener" aria-label="LinkedIn de Jovex" title="LinkedIn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.79-1.75-1.764s.784-1.764 1.75-1.764 1.75.79 1.75 1.764-.783 1.764-1.75 1.764zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg></a>
           <a href="https://www.youtube.com/@Jovex-co/shorts" target="_blank" rel="noopener" aria-label="YouTube de Jovex" title="YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg></a>
         </nav>
+        <a href="/privacidad.html" target="_blank" rel="noopener" style="color:inherit;font-size:12px">Privacidad</a>
         <button type="button" id="promo-continue" class="promo-continue">SEGUIR AL JUEGO ▶</button>
         </div>
       </div>
@@ -232,7 +234,6 @@
       <!-- El HUD (uno por jugador) lo genera race.js dentro de #hud-root -->
       <div id="hud-root"></div>
       <div id="split-divider"></div>
-      <div id="powerup-announce"></div>
       <div id="ink-overlay"></div>
       <div id="flash-overlay"></div>
       <div id="race-results">
@@ -272,23 +273,24 @@
   <script src="js/vehicles3d.js?v=1"></script>
   <script src="js/sound.js?v=4"></script>
   <script src="js/gran-premio.js?v=1"></script>
-  <script src="js/race-sim.js?v=2"></script>
-  <script src="js/race-net.js?v=1"></script>
-  <script src="js/race-effects.js?v=1"></script>
-  <script src="js/manizales.js?v=2"></script>
-  <script src="js/comuna13.js?v=1"></script>
+  <script src="js/race-sim.js?v=7"></script>
+  <script src="js/race-net.js?v=2"></script>
+  <script src="js/race-effects.js?v=2"></script>
+  <script src="js/manizales.js?v=3"></script>
+  <script src="js/comuna13.js?v=2"></script>
   <script src="js/bogota.js?v=3"></script>
   <script src="js/cali.js?v=1"></script>
-  <script src="js/race.js?v=63"></script>
+  <script src="js/race.js?v=66"></script>
   <script src="js/map-preview.js?v=1"></script>
   <script src="js/viewer3d.js?v=2"></script>
   <script src="js/garage.js?v=1"></script>
   <script src="js/podio3d.js?v=1"></script>
-  <script src="js/main.js?v=69"></script>
+  <script src="js/ads.js?v=1"></script>
+  <script src="js/main.js?v=70"></script>
   <script src="js/online.js?v=62"></script>
   <script src="js/vendor/qrcode.js?v=1"></script>
-  <script src="js/pad-keys.js?v=2"></script>
-  <script src="js/remote.js?v=57"></script>
-  <script src="js/touch.js?v=57"></script>
+  <script src="js/pad-keys.js?v=3"></script>
+  <script src="js/remote.js?v=58"></script>
+  <script src="js/touch.js?v=58"></script>
 </body>
 </html>

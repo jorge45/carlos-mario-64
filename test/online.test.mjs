@@ -10,7 +10,7 @@ const wire = (x) => JSON.parse(JSON.stringify(x));
 function recorder(viewers, role) {
   const log = [];
   const out = {};
-  for (const k of ["sound", "banner", "flash", "ink", "message"]) out[k] = (...a) => log.push([k, ...a]);
+  for (const k of ["sound", "flash", "ink", "message"]) out[k] = (...a) => log.push([k, ...a]);
   return { fx: new RaceEffects(out, viewers, role), log, has: (k, v) => log.some((e) => e[0] === k && (v === undefined || e[1] === v)) };
 }
 
@@ -81,7 +81,7 @@ test("el salto en rampa predicho no suena dos veces", () => {
 test("en pantalla dividida se perciben los de ambos", () => {
   const { fx, log } = recorder([0, 1], null);
   fx.emit([{ k: "bump", who: [1] }, { k: "pickup", who: 0, power: "rojo" }]);
-  assert.deepEqual(log.map((e) => e[0]), ["sound", "sound", "sound", "banner"]);
+  assert.deepEqual(log.map((e) => e[0]), ["sound", "sound", "sound"]);
 });
 
 test("con 120 ms de retraso el invitado sigue al anfitrión sin despegarse", () => {
@@ -111,7 +111,12 @@ test("todo lo que emite la simulación tiene entrada en la tabla de efectos", ()
   for (let seed = 1; seed < 6; seed++) {
     const sim = race({ world: 2, seed, players: ["betty", "gallo"] });
     for (let i = 0; i < 60 * 90; i++) {
-      sim.step(DT, [{ ...GAS, use: i % 50 < 5 }, GAS]);
+      // con las manos quietas se quedarían contra la valla: que sigan la pista
+      const [a, b] = sim.players.map((P) => {
+        const want = Math.max(-0.5, Math.min(0.5, -P.lateral * 0.06));
+        return { ...GAS, left: P.angle > want + 0.03, right: P.angle < want - 0.03 };
+      });
+      sim.step(DT, [{ ...a, use: i % 50 < 5 }, b]);
       for (const e of sim.takeEvents()) seen.add(e.k);
     }
   }

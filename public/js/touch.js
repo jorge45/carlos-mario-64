@@ -142,13 +142,14 @@
 
     // Umbral (fracción del radio) para activar cada eje. Zona muerta central.
     const DEAD = 0.34;
+    const DEAD_Y = 0.6; // acelerar / frenar
 
     function apply(dx, dy) {
       const want = {
         RIGHT: dx > DEAD,
         LEFT: dx < -DEAD,
-        UP: dy < -DEAD,     // y hacia arriba es negativo
-        DOWN: dy > DEAD,
+        UP: dy < -DEAD_Y,     // y hacia arriba es negativo
+        DOWN: dy > DEAD_Y,
       };
       for (const dir of ["LEFT", "RIGHT", "UP", "DOWN"]) {
         if (want[dir] && !held[dir]) { held[dir] = true; pressButton(dir); }
@@ -165,6 +166,7 @@
       }
       stickEl.classList.remove("active");
       knob.style.transform = "translate(0px, 0px)";
+      PAD_STICK[1] = 0;
       for (const dir of ["LEFT", "RIGHT", "UP", "DOWN"]) {
         if (held[dir]) { held[dir] = false; releaseButton(dir); }
       }
@@ -185,6 +187,7 @@
       const mag = Math.hypot(dx, dy);
       if (mag > 1) { dx /= mag; dy /= mag; }
       moveKnob(dx, dy);
+      PAD_STICK[1] = dx;
       apply(dx, dy);
       if (e.cancelable) e.preventDefault();
     }

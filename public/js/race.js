@@ -81,6 +81,10 @@ class Race {
   _readKeys(P) {
     const map = this._keysFor(P), input = {};
     for (const action of Object.keys(map)) input[action] = this._pressed(map[action]);
+    // joystick (táctil o celular): yendo solo sirve cualquiera de los dos mandos
+    if (typeof PAD_STICK !== "undefined") {
+      input.stick = this.viewers.length === 1 ? PAD_STICK[1] || PAD_STICK[2] : PAD_STICK[P.index === 0 ? 1 : 2];
+    }
     return input;
   }
 
@@ -155,7 +159,10 @@ class Race {
     );
     grass.rotation.x = -Math.PI / 2;
     grass.position.y = GROUND_Y;
-    if (!ownLand) this.scene.add(grass);
+    // groundY: a qué altura está el suelo en (x, z), para apoyar los adornos
+    this.groundY = () => GROUND_Y;
+    if (features.bigHills) this._buildHillGround();
+    else if (!ownLand) this.scene.add(grass);
 
     // Carretera como cinta a lo largo de la curva
     // una pista larga y con lomas necesita más tramos para no facetarse
@@ -163,7 +170,6 @@ class Race {
     const roadTex = this._roadTexture();
     roadTex.wrapT = THREE.RepeatWrapping;
     roadTex.wrapS = THREE.ClampToEdgeWrapping;
-    roadTex.repeat.set(1, segs / 6);
     roadTex.anisotropy = this.maxAniso;
 
     const positions = [], uvs = [];
@@ -184,7 +190,7 @@ class Race {
       const lx = f.pos.x - n.x * ROAD_HALF, lz = f.pos.z - n.z * ROAD_HALF;
       const rx = f.pos.x + n.x * ROAD_HALF, rz = f.pos.z + n.z * ROAD_HALF;
       positions.push(lx, ey, lz, rx, ey, rz);
-      const v = i;
+      const v = u * TRACK_LENGTH / 14;     // un tramo de raya cada 14 unidades
       uvs.push(0, v, 1, v);
 
       // rumble izquierda
@@ -231,7 +237,7 @@ class Race {
 
     const rumbleMat = new THREE.MeshLambertMaterial({ map: this._rumbleTexture() });
     rumbleMat.map.wrapS = THREE.RepeatWrapping;
-    rumbleMat.map.repeat.set(segs / 3, 1);
+    // a lo largo, la textura se repite una vez por tramo de raya (mismos uv)
     rumbleMat.map.rotation = Math.PI / 2;
     for (const r of [rumbleL, rumbleR]) this.scene.add(this._mesh(r.pos, r.uv, indices, rumbleMat));
 
@@ -291,6 +297,30 @@ class Race {
     this._buildRetenes();
   }
 
+  // Relieve de los mundos con lomas: el pasto sube y baja con la pista y queda
+  // justo por debajo del asfalto. groundY lee la misma malla que se dibuja.
+  _buildHillGround() {
+    const SIZE = 1500, SEGS = 190, ROW = SEGS + 1;
+    const land = Manizales.terrain(this.sim.track);
+    const geo = new THREE.PlaneGeometry(SIZE, SIZE, SEGS, SEGS);
+    geo.rotateX(-Math.PI / 2);
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) pos.setY(i, land.height(pos.getX(i), pos.getZ(i)));
+    geo.computeVertexNormals();
+    const tex = this._grassTexture();
+    tex.repeat.set(60, 60);
+    this.scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })));
+    this.groundY = (x, z) => {
+      const cell = (v) => Math.max(0, Math.min(SEGS - 1e-6, (v / SIZE + 0.5) * SEGS));
+      const cx = cell(x), cz = cell(z), ix = cx | 0, iz = cz | 0, fx = cx - ix, fz = cz - iz;
+      const y = (i, j) => pos.getY(j * ROW + i);
+      return fx + fz <= 1
+        ? y(ix, iz) + fx * (y(ix + 1, iz) - y(ix, iz)) + fz * (y(ix, iz + 1) - y(ix, iz))
+        : y(ix + 1, iz + 1) + (1 - fx) * (y(ix, iz + 1) - y(ix + 1, iz + 1)) +
+          (1 - fz) * (y(ix + 1, iz) - y(ix + 1, iz + 1));
+    };
+  }
+
   // ---------------- Publicidad: vallas y tiendas (D1, ara, jovex) ----------
   _loadAds() {
     if (this.adTex) return;
@@ -316,10 +346,11 @@ class Race {
       if (this.landmarks && (this._nearTrack(bx, bz, ROAD_HALF + 5) ||
           this.landmarks.some((m) => Math.hypot(m.x - bx, m.z - bz) < m.r + 30))) continue;
       const group = new THREE.Group();
-      // postes
-      const postGeo = new THREE.BoxGeometry(0.5, H, 0.5);
-      const pL = new THREE.Mesh(postGeo, postMat); pL.position.set(-W / 2 + 1, H / 2, 0); group.add(pL);
-      const pR = new THREE.Mesh(postGeo, postMat); pR.position.set(W / 2 - 1, H / 2, 0); group.add(pR);
+      // postes: bajan hasta el suelo aunque quede más hondo que la pista
+      const deep = Math.max(0, ey + 8);
+      const postGeo = new THREE.BoxGeometry(0.5, H + deep, 0.5);
+      const pL = new THREE.Mesh(postGeo, postMat); pL.position.set(-W / 2 + 1, (H - deep) / 2, 0); group.add(pL);
+      const pR = new THREE.Mesh(postGeo, postMat); pR.position.set(W / 2 - 1, (H - deep) / 2, 0); group.add(pR);
       // marco + panel con el anuncio
       const frame = new THREE.Mesh(new THREE.BoxGeometry(W + 0.6, H + 0.6, 0.3), frameMat);
       frame.position.set(0, H + H / 2, 0.0); group.add(frame);
@@ -346,7 +377,7 @@ class Race {
     for (const s of spec) {
       const { f, x, y, z } = trackPoint(s.u, offset * s.side);
       const g = this._makeStore(s.tex, s.wall, s.band);
-      g.position.set(x, y, z);
+      g.position.set(x, this.groundY(x, z), z);
       const yaw = Math.atan2(-f.normal.x * s.side, -f.normal.z * s.side);
       g.rotation.y = yaw;   // la fachada mira a la pista
       this.scene.add(g);
@@ -913,7 +944,7 @@ class Race {
         g.add(leaf);
         y += 1.4 - k * 0.2;
       });
-      g.position.set(x, 0, z);
+      g.position.set(x, this.groundY(x, z), z);
       const s = 0.85 + Math.random() * 0.7;
       g.scale.set(s, s, s);
       this.scene.add(g);
@@ -923,7 +954,7 @@ class Race {
         const bx = x + (Math.random() - 0.5) * 6, bz = z + (Math.random() - 0.5) * 6;
         if (!this._nearTrack(bx, bz, ROAD_HALF + 3)) {
           const bush = new THREE.Mesh(bushGeo, bushMat);
-          bush.position.set(bx, 0.8, bz);
+          bush.position.set(bx, this.groundY(bx, bz) + 0.6, bz);
           bush.scale.setScalar(0.7 + Math.random() * 0.6);
           this.scene.add(bush);
         }
@@ -978,7 +1009,7 @@ class Race {
       const { x: fx, z: fz } = trackPoint(u, dist * side);
       if (this._nearTrack(fx, fz, ROAD_HALF + 2)) continue;   // no sobre el asfalto
       const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: flowerTex, transparent: true, depthWrite: false }));
-      s.position.set(fx, 0.8, fz);
+      s.position.set(fx, this.groundY(fx, fz) + 0.6, fz);
       s.scale.setScalar(1.3);
       this.scene.add(s);
     }
@@ -1183,7 +1214,7 @@ class Race {
         bulb.position.set(-w / 2 + t * w, h + 0.4 + Math.sin(t * Math.PI) * 0.6, d / 2 + 0.3);
         grp.add(bulb);
       }
-      grp.position.set(x, this._nearestTrackY(x, z) - 1, z);
+      grp.position.set(x, this.groundY(x, z) - 1, z);
       this.scene.add(grp);
     }
 
@@ -1260,7 +1291,7 @@ class Race {
       star.position.y = 17.3; star.scale.setScalar(4.2);
       g.add(star);
 
-      g.position.set(x, y - 1, z);
+      g.position.set(x, this.groundY(x, z) - 0.5, z);
       this.scene.add(g);
     }
   }
@@ -1314,23 +1345,9 @@ class Race {
     const lamp = new THREE.PointLight(0xffcf8a, 1.4, 140, 2);
     lamp.position.set(0, 16, ND / 2 + 14); g.add(lamp);
 
-    g.position.set(x, this._nearestTrackY(x, z) - 2, z);
+    g.position.set(x, this.groundY(x, z) - 1, z);
     g.rotation.y = Math.atan2(-x, -z);      // la fachada mira hacia el centro/pista
     this.scene.add(g);
-  }
-
-  // Altura (y) de la carretera más cercana a (x,z). En los mundos con lomas la
-  // pista flota sobre el césped, así que los adornos de borde se apoyan a ESA
-  // altura para no quedar enterrados (antes solo asomaba el sombrero).
-  _nearestTrackY(x, z) {
-    let best = Infinity, by = 0;
-    const N = 240;
-    for (let i = 0; i < N; i++) {
-      const p = TRACK.curve.getPointAt(i / N);
-      const dx = p.x - x, dz = p.z - z, d = dx * dx + dz * dz;
-      if (d < best) { best = d; by = p.y; }
-    }
-    return by;
   }
 
   // ---------------- Muñecos de AÑO VIEJO sentados (Mundo 4) ----------------
@@ -1340,7 +1357,7 @@ class Race {
       const side = s.side || 1;
       const { f, x, y, z } = trackPoint(s.u, (ROAD_HALF + 9 + (s.dist || 0)) * side);
       const g = this._anoViejo();
-      g.position.set(x, y - 1, z);
+      g.position.set(x, this.groundY(x, z), z);
       // la cara/frente del muñeco (+Z local) mira hacia la pista
       g.rotation.y = Math.atan2(-f.normal.x * side, -f.normal.z * side) + (s.rot || 0);
       g.scale.multiplyScalar(s.scale || 1);
@@ -1425,8 +1442,6 @@ class Race {
     for (const r of this.racers) {
       r.kart = this._makeKart(r);
       r.kart.group.rotation.order = "YXZ";   // rumbo, luego cabeceo y por último ladeo
-      // media trocha: cuánto se hunde una llanta si el carro se ladea
-      r.kart.halfTrack = Math.max(...r.kart.wheels.map((w) => Math.abs(w.position.x))) + 0.12;
       this.scene.add(r.kart.group);
     }
     for (const P of this.viewers) {
@@ -1525,9 +1540,9 @@ class Race {
       // líneas blancas de borde
       g.fillStyle = "#efefef";
       g.fillRect(5, 0, 5, h); g.fillRect(w - 10, 0, 5, h);
-      // línea central blanca discontinua (como raceway)
-      g.fillStyle = "#f4f4f4";
-      g.fillRect(w / 2 - 3, 0, 6, h * 0.42);
+      // raya de carretera: amarilla, discontinua, en la mitad
+      g.fillStyle = "#ffd21a";
+      g.fillRect(w / 2 - 4, 0, 8, h * 0.55);
     });
   }
 
@@ -1633,12 +1648,6 @@ class Race {
   _output() {
     return {
       sound: (name) => { if (name) Sound.play(name); },
-      banner: (text, color) => {
-        const el = document.getElementById("powerup-announce");
-        el.textContent = text;
-        el.style.color = color;
-        this._replayAnim(el, "show");
-      },
       flash: () => this._replayAnim(document.getElementById("flash-overlay"), "flash"),
       ink: (ms) => {
         const el = document.getElementById("ink-overlay");
@@ -1861,6 +1870,7 @@ class Race {
   setRemoteInput(index, keys) {
     const input = {};
     for (const action of Object.keys(NO_INPUT)) input[action] = !!keys[action];
+    input.stick = Math.max(-1, Math.min(1, Number(keys.stick) || 0));
     this.remoteInputs[index] = input;
   }
 
@@ -1884,7 +1894,7 @@ class Race {
   // ---------------- Cada frame ----------------
   _loop(ts) {
     if (!this.running) return;
-    const dt = Math.min(0.05, (ts - this.lastTs) / 1000);
+    const dt = Math.max(0, Math.min(0.05, (ts - this.lastTs) / 1000));   // el 1er frame puede venir negativo
     this.lastTs = ts;
     this.update(dt);
 
@@ -1960,11 +1970,9 @@ class Race {
       const sin = Math.sin(pose.yaw), cos = Math.cos(pose.yaw);
       const pitch = -Math.atan(slope * (sin * tx + cos * tz) / flat);
       const bank = Math.atan(slope * (cos * tx - sin * tz) / flat);
-      // al ladearse rota sobre el centro: se sube lo que bajaría la llanta de adentro
-      const lift = Math.abs(Math.sin(pose.roll)) * kart.halfTrack * pose.scale + 0.04;
 
-      kart.group.position.set(pose.x, pose.y + lift, pose.z);
-      kart.group.rotation.set(pitch, pose.yaw, pose.roll + bank);
+      kart.group.position.set(pose.x, pose.y + 0.04, pose.z);
+      kart.group.rotation.set(pitch, pose.yaw, bank);
       kart.group.scale.setScalar(pose.scale);
       for (const w of kart.wheels) {
         w.rotation.x += speed * 0.03;

@@ -37,7 +37,7 @@ Anything that changes how a player's kart moves goes in `_drive`, so the guest's
 ### Banners and rival sounds
 
 - `use` is emitted only for human players, so a rival using the power is silent and unannounced. Emit your own event if everyone should notice.
-- Draw a banner with `out.banner(text, color)` in `RACE_EFFECTS`. Online, `RaceEffects._perform` already adds a "💥 name" banner on every `use`; add your id to the `rayo` exception there if your power has its own.
+- There are no on-screen banners naming the power (removed on purpose): feedback is sound, effects and the HUD item box.
 
 ## Online
 

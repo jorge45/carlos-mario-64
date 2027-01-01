@@ -13,6 +13,7 @@
 //  evento; race-net.js lo manda a los invitados.
 //
 //  Corredor (humano o rival): u = fracción de vuelta, lateral = desvío del centro,
+//  angle = hacia dónde apunta respecto a la pista (+ derecha),
 //  laps = vueltas COMPLETADAS, progress = lo recorrido (para ordenar), y los
 //  segundos que le quedan de boost, star, slow, shrink y spin.
 // =============================================================================
@@ -20,9 +21,34 @@
 const MAX_SPEED = 85;        // unidades/seg
 const ACCEL = 55;
 const BRAKE = 95;
-const STEER = 16;            // desplazamiento lateral por seg a velocidad máxima
-const CENTRIFUGAL = 28;      // deriva muy leve hacia afuera (no "guía" el carro; el volante manda)
+const TURN_RATE = 1.3;      // rad/seg que gira el carro con el volante a fondo
+const STEER_IN = 9;        // qué tan rápido llega el volante al tope (1/seg)
+const STEER_OUT = 16;         // y qué tan rápido vuelve al soltar o cambiar de lado
+const STEER_LINEAR = 0.75;    // cuánto responde el volante a medio cargar (1 = lineal)
+const COUNTER = 2.2;           // cuánto más rápido gira al enderezarse hacia la pista
+const MAX_ANGLE = 1.45;      // lo más cruzado que queda respecto a la pista (no va en reversa)
+const MAX_WHEEL = 0.55;      // rad que giran las llantas delanteras
+const WALL_MARGIN = 1.5;     // cuánto se puede salir del asfalto antes de la valla
 const FIELD_SIZE = 8;        // corredores en pista SIEMPRE (jugadores + rivales), pase lo que pase
+
+// JOYSTICK (input.stick, de -1 a 1): proporcional, suave cerca del centro
+const STICK_DEAD = 0.12;     // zona muerta del centro
+const STICK_FULL = 0.95;     // desde aquí ya es a fondo
+const STICK_EXPO = 1.4;      // más alto = más fino cerca del centro
+const STICK_COUNTER = 1.5;   // como COUNTER, pero el joystick ya dosifica solo
+
+function stickCurve(x) {
+  const t = Math.min(1, Math.max(0, (Math.abs(x) - STICK_DEAD) / (STICK_FULL - STICK_DEAD)));
+  return Math.sign(x) * Math.pow(t, STICK_EXPO);
+}
+
+// AYUDA DE MANEJO: solo mientras se está manejando. Sin tocar nada, el carro
+// sigue derecho y se estrella en la curva, como debe ser.
+const ASSIST_TIME = 1;       // seg que dura la ayuda después de soltar
+const STRAIGHTEN = 5;        // qué tan rápido se endereza con la pista al soltar
+const MAX_CROSS = 0.45;      // rad: lo más cruzado que deja ir girando
+const CUSHION = 12;          // a esta distancia de la valla empieza a no dejar ir contra ella
+const CUSHION_RATE = 3;      // rad/seg con que endereza para no chocar
 
 // Duración (s) de la intro: toma frontal -> toma trasera -> cada luz del semáforo
 const INTRO_FRONT = 2.0;
@@ -157,8 +183,8 @@ class RaceSim {
 
   // Fija dónde y cómo se ve un corredor a partir de u/lateral.
   place(r) {
-    // TOPE DURO: nadie pasa la valla, pase lo que pase (choques, centrífuga…).
-    const WALL = this.track.half + 1.2;
+    // TOPE DURO: nadie pasa la valla, pase lo que pase (choques, empujones…).
+    const WALL = this.track.half + WALL_MARGIN;
     r.lateral = Math.max(-WALL, Math.min(WALL, r.lateral));
     const { f, x, y, z } = this.track.point(r.u, r.lateral);
     r.pos = f;
@@ -168,9 +194,9 @@ class RaceSim {
     const flash = r.star > 0 ? 1 + Math.abs(Math.sin(this.raceTime * 20)) * 0.12 : 1;
     r.pose = {
       x, y: y + (r.air ? airHeight(r.air) : this._rampHeight(r.u, r.lateral)), z,
-      // trompo al recibir un impacto + giro del volante para que se sienta carro
-      yaw: Math.atan2(f.tangent.x, f.tangent.z) + r.steerYaw + (r.spin > 0 ? r.spinAngle : 0),
-      roll: r.heading,        // banqueo hacia el lado del giro
+      // el carro apunta hacia donde de verdad va; solo el trompo lo gira de más
+      yaw: Math.atan2(f.tangent.x, f.tangent.z) - r.angle + (r.spin > 0 ? r.spinAngle : 0),
+      roll: 0,
       scale: r.shrink > 0 ? flash * 0.5 : flash,
     };
   }
@@ -196,7 +222,7 @@ class RaceSim {
       return {
         character, index: i, isPlayer: i < players.length,
         u, lastU: u, lateral: place % 2 === 0 ? -5.5 : 5.5, laps: 0, progress: 0,
-        speed: 0, heading: 0, steerYaw: 0, wheelSteer: 0, air: null,
+        speed: 0, angle: 0, wheelSteer: 0, assist: 0, onWall: false, air: null,
         heldPower: null, boost: 0, star: 0, slow: 0, shrink: 0, spin: 0, spinAngle: 0,
         shake: 0, reten: null, retenCd: 0, useHeld: false,
         finished: false, finishOrder: 0, pos: null, xz: null, pose: null,
@@ -255,37 +281,40 @@ class RaceSim {
     if (P.slow > 0) maxSpeed *= 0.5;   // rempálago / bandeja paisa de otro jugador
     maxSpeed *= this._grade(P.u);
 
-    if (boosting) P.speed += ACCEL * 1.6 * dt;
+    // el freno manda, también con turbo; sin turbo ni acelerador, rueda y se apaga
+    if (input.brake) P.speed -= BRAKE * dt;
+    else if (boosting) P.speed += ACCEL * 1.6 * dt;
     else if (input.accel) P.speed += ACCEL * dt;
-    else if (input.brake) P.speed -= BRAKE * dt;
     else P.speed -= ACCEL * 0.45 * dt;
-    P.speed = Math.max(0, Math.min(maxSpeed, P.speed));
+    // al acabarse el turbo (o caer un rempálago) la velocidad baja, no salta
+    if (P.speed > maxSpeed) P.speed = Math.max(maxSpeed, P.speed - BRAKE * dt);
+    P.speed = Math.max(0, P.speed);
 
-    const speedPct = P.speed / MAX_SPEED;
-    let steer = 0;
-    if (input.left) steer -= 1;
-    if (input.right) steer += 1;
-    P.lateral += steer * STEER * speedPct * dt;
+    // VOLANTE: gira las llantas delanteras, y son ellas las que giran el carro.
+    // Con joystick manda su inclinación; con teclado, las flechas (todo o nada).
+    const analog = !!input.stick;
+    const steer = analog ? stickCurve(input.stick) : (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    // Como la palanca de Mario Kart: el volante no salta al tope, se va cargando.
+    // Un toque corto corrige poquito; sostenerlo gira a fondo.
+    const target = -steer * MAX_WHEEL;
+    const loading = target * P.wheelSteer >= 0 && Math.abs(target) > Math.abs(P.wheelSteer);
+    const reach = (loading ? STEER_IN : STEER_OUT) * MAX_WHEEL * dt;
+    P.wheelSteer += Math.max(-reach, Math.min(reach, target - P.wheelSteer));
+    // contra la valla se gira a fondo aunque casi no ruede, para no quedar atascado
+    const stuck = P.onWall ? 1 : 0.6;
+    const grip = Math.min(1, Math.max(P.speed / (MAX_SPEED * 0.4), input.accel || boosting ? stuck : 0));
+    const held = P.wheelSteer / MAX_WHEEL;                      // -1..1
+    // girar para volver a alinearse con la pista responde más; solo al oprimir
+    const counter = analog ? STICK_COUNTER : COUNTER, linear = analog ? 1 : STEER_LINEAR;
+    const back = held * P.angle > 0 ? 1 + (counter - 1) * Math.min(1, Math.abs(P.angle) / 0.25) : 1;
+    P.angle -= held * (linear + (1 - linear) * Math.abs(held)) * TURN_RATE * back * grip * dt;
 
-    // fuerza centrífuga hacia afuera en las curvas (suave y escalada por dt,
-    // para que el volante siempre domine y no te empuje a un lado solo)
-    P.lateral += this._curveAt(P.u) * CENTRIFUGAL * speedPct * dt;
+    this._assist(P, steer, dt);
 
-    // MURO SÓLIDO: el kart no se pasa de la pista; roza y frena contra la valla
-    const LIMIT = this.track.half + 1.5;
-    if (P.lateral > LIMIT || P.lateral < -LIMIT) {
-      P.lateral = Math.max(-LIMIT, Math.min(LIMIT, P.lateral));
-      if (P.speed > MAX_SPEED * 0.35) { P.speed *= 0.97; P.shake = Math.max(P.shake, 0.06); }
-    }
-    // inclinación del cuerpo (lean) hacia la curva, más marcada.
-    // Nota: signo invertido para que el banqueo y el ángulo coincidan con el
-    // sentido real del giro (izquierda = se angula a la izquierda en pantalla).
-    P.heading += ((-steer * 0.5 * speedPct) - P.heading) * Math.min(1, dt * 8);
-    // GIRO VISUAL (yaw): el kart se angula al volante, como un carro de verdad
-    const targetYaw = -steer * 0.58 * (0.35 + 0.65 * speedPct);
-    P.steerYaw += (targetYaw - P.steerYaw) * Math.min(1, dt * 8);
-    // ruedas delanteras giran con el volante
-    P.wheelSteer += (-steer * 0.55 - P.wheelSteer) * Math.min(1, dt * 12);
+    // INERCIA: el carro sigue derecho. Cuando la pista dobla, lo que cambia es su
+    // ángulo respecto a ella, y si nadie gira se va contra la valla.
+    const du = this._advance(P, dt);
+    this._hitWall(P, dt);
 
     // RAMPAS-PANEL: un saltito, sin turbo ni aceleración extra
     if (P.air) {
@@ -300,7 +329,61 @@ class RaceSim {
       if (P.speed > MAX_SPEED * 0.3) this._emit("jump", { who: P.index });
     }
     P.lastU = P.u;
-    P.u += (P.speed * dt) / this.track.length;
+    P.u += du;
+  }
+
+  _assist(P, steer, dt) {
+    if (steer) P.assist = ASSIST_TIME;
+    else if (P.assist > 0) {          // al soltar, se endereza con la pista
+      P.angle -= P.angle * Math.min(1, STRAIGHTEN * dt) * Math.min(1, P.assist / (ASSIST_TIME / 2));
+      P.assist -= dt;
+    }
+    if (P.assist <= 0) return;
+    // colchón: cuanto más cerca de la valla hacia la que va, menos se cruza
+    const side = Math.sign(P.angle);
+    const room = this.track.half + WALL_MARGIN - side * P.lateral;
+    const over = Math.abs(P.angle) - MAX_CROSS * Math.max(0, Math.min(1, room / CUSHION));
+    if (over > 0) P.angle -= side * Math.min(over, CUSHION_RATE * dt);
+  }
+
+  // Cuánto avanza en u en este paso. Mueve de una vez el lateral y corrige el
+  // ángulo con lo que dobló la pista, para que en el mundo siga en línea recta.
+  _advance(P, dt) {
+    const L = this.track.length, h = 2 / L;
+    const bend = turn(this._yawAt(P.u - h), this._yawAt(P.u + h)) / 4;
+    // por dentro de una curva se recorre menos pista
+    const radius = Math.max(0.5, 1 + bend * P.lateral);
+    const du = (P.speed * Math.cos(P.angle) * dt) / radius / L;
+    P.lateral += P.speed * Math.sin(P.angle) * dt;
+    P.angle += turn(this._yawAt(P.u), this._yawAt(P.u + du));
+    P.angle = Math.max(-MAX_ANGLE, Math.min(MAX_ANGLE, P.angle));
+    return du;
+  }
+
+  _yawAt(u) {
+    const { x, z } = this.track.frame(u).tangent;
+    return Math.atan2(x, z);
+  }
+
+  // VALLA SÓLIDA: golpe al llegar y, mientras siga apuntando contra ella, frena.
+  // Muy de frente se queda parado hasta que se gire el volante.
+  _hitWall(P, dt) {
+    const limit = this.track.half + WALL_MARGIN;
+    const touching = Math.abs(P.lateral) >= limit - 0.05;
+    if (touching) {
+      P.lateral = Math.sign(P.lateral) * limit;
+      const into = Math.sin(P.angle) * Math.sign(P.lateral);   // 0 = rozando, 1 = de frente
+      if (into > 0.02) {
+        if (!P.onWall) {
+          if (P.speed > MAX_SPEED * 0.3) this._emit("wall", { who: P.index });
+          P.speed *= Math.max(0.4, 1 - into * 0.8);
+          P.shake = Math.max(P.shake, 0.2);
+        }
+        const cap = MAX_SPEED * Math.max(0, 0.7 - into * 1.2);
+        if (P.speed > cap) P.speed = Math.max(cap, P.speed - BRAKE * 2 * dt);
+      }
+    }
+    P.onWall = touching;
   }
 
   _countLap(P) {
@@ -319,7 +402,8 @@ class RaceSim {
   _coast(P, dt) {
     P.speed += (MAX_SPEED * 0.72 - P.speed) * Math.min(1, dt * 0.8);
     P.lateral += (0 - P.lateral) * Math.min(1, dt * 1.5);
-    P.heading += (0 - P.heading) * Math.min(1, dt * 6);
+    P.angle += (0 - P.angle) * Math.min(1, dt * 6);
+    P.wheelSteer += (0 - P.wheelSteer) * Math.min(1, dt * 6);
     P.u += (P.speed * dt) / this.track.length;
     if (P.u >= 1) P.u -= 1;
   }
@@ -410,11 +494,15 @@ class RaceSim {
       // IA de línea: busca una trazada suave con leve vaivén
       r.wobble += dt * 0.7;
       const line = Math.sin(r.wobble + r.phase) * 4.5;
+      const before = r.lateral;
       r.lateral += (line - r.lateral) * Math.min(1, dt * 1.8);
       r.lateral = Math.max(-this.track.half + 2, Math.min(this.track.half - 2, r.lateral));
-      // giro visual del rival hacia su trazada
-      const yaw = Math.max(-0.4, Math.min(0.4, (line - r.lateral) * 0.1));
-      r.steerYaw += (yaw - r.steerYaw) * Math.min(1, dt * 5);
+      // apunta hacia donde va y pone las llantas según la curva
+      r.angle = Math.atan2((r.lateral - before) / dt, r.speed + 10);
+      const h = 4 / this.track.length;
+      const bend = turn(this._yawAt(r.u - h), this._yawAt(r.u + h)) / 8;
+      const wheel = Math.max(-MAX_WHEEL, Math.min(MAX_WHEEL, bend * 15 - r.angle * 1.5));
+      r.wheelSteer += (wheel - r.wheelSteer) * Math.min(1, dt * 8);
 
       r.u += (r.speed * dt) / this.track.length;
       if (r.u >= 1) {
@@ -662,6 +750,11 @@ class RaceSim {
     const who = [a, b].filter((r) => r.isPlayer).map((r) => r.index);
     if (who.length) this._emit("bump", { who });
   }
+}
+
+// Lo que hay que girar para pasar del rumbo a al b, por el camino corto.
+function turn(a, b) {
+  return Math.atan2(Math.sin(b - a), Math.cos(b - a));
 }
 
 // ¿a y b (en el plano) están a menos de √radius2?

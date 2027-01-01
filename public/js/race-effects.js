@@ -13,28 +13,23 @@
 // =============================================================================
 
 const RACE_EFFECTS = {
-  pickup:    (out, ev) => { out.sound("item"); out.banner(...powerBanner("", ev.power)); },
+  pickup:    (out) => { out.sound("item"); },
   use:       (out, ev) => { out.sound(POWERS.find((p) => p.id === ev.power).sound); },
   shot:      (out, ev) => { out.sound(ev.sound); },
   jump:      (out) => { out.sound("power"); },
+  wall:      (out) => { out.sound("crash"); },
   hit:       (out) => { out.sound("bump"); },
   rivalHit:  (out) => { out.sound("bump"); },
   bump:      (out) => { out.sound("bump"); out.sound("crash"); },
   ink:       (out, ev) => { out.ink(ev.ms); },
   lightning: (out) => {
     out.flash(); out.sound("thunder"); out.sound("rempalago");
-    out.banner("⚡ ¡REMPÁLAGO!", "#f1c40f");
   },
   finish:    (out, ev) => { out.message("¡META!", ev.who, 1200); },
 };
 
-function powerBanner(prefix, id) {
-  const p = POWERS.find((x) => x.id === id);
-  return [`${prefix || p.emoji} ${p.name}`, p.color];
-}
-
 class RaceEffects {
-  // out: { sound(nombre), banner(texto, color), flash(), ink(ms), message(texto, who, ms) }
+  // out: { sound(nombre), flash(), ink(ms), message(texto, who, ms) }
   // viewers: índices de los jugadores que se ven en ESTA pantalla.
   // role: null en local; "host" o "guest" en red.
   constructor(out, viewers, role = null) {
@@ -63,7 +58,7 @@ class RaceEffects {
   // Invitado: lo que mandó el anfitrión, menos lo que su predicción ya contó.
   receive(events) {
     for (const ev of events) {
-      if (ev.k === "jump" && this._sees(ev)) continue;
+      if ((ev.k === "jump" || ev.k === "wall") && this._sees(ev)) continue;
       this._perform(ev);
     }
   }
@@ -73,8 +68,6 @@ class RaceEffects {
   }
 
   _perform(ev) {
-    // En red, el cartel de quién lanzó qué lo ven todos (en local estorba).
-    if (ev.k === "use" && this.role && ev.power !== "rayo") this.out.banner(...powerBanner("💥", ev.power));
     if (this._sees(ev)) RACE_EFFECTS[ev.k](this.out, ev);
   }
 }

@@ -473,6 +473,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyM") { Sound.music.toggle(); return; } // tecla M: pausar/activar música
   // En sala, carrera y resultados tienen sus propias teclas (online.js).
   if (Online.playing) return;
+  if (Ads.busy) return;   // hay un anuncio en pantalla
   const act = navAction(e.code);
   switch (state) {
     case "title":
@@ -559,12 +560,12 @@ window.addEventListener("keydown", (e) => {
       break;
 
     case "standings":
-      if (act === "ok") advanceAfterStandings();
+      if (act === "ok") Ads.breakThen("siguiente_carrera", advanceAfterStandings);
       break;
 
     case "champion":
       if (act === "ok" && Podio.skip()) break;   // ENTER primero salta al final
-      if (act === "ok" || act === "back") showScreen("title");
+      if (act === "ok" || act === "back") Ads.breakThen("fin_campeonato", () => showScreen("title"));
       break;
   }
 });

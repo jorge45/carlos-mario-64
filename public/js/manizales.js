@@ -80,6 +80,18 @@ const Manizales = (() => {
     }, 128, 128);
   }
 
+  // Hasta dónde bajar una casa para que ninguna esquina quede al aire en la
+  // ladera: el suelo más bajo bajo su huella (w × d, girada ry), y un poco más.
+  function footing(land, x, z, w, d, ry) {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    let low = Infinity;
+    for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
+      const lx = a * w / 2, lz = b * d / 2;
+      low = Math.min(low, land.height(x + lx * c + lz * s, z - lx * s + lz * c));
+    }
+    return low - 5.5;
+  }
+
   // Instancias de una misma pieza. items: [{ x, y, z, sx, sy, sz, ry, color }]
   function instances(scene, geometry, material, items) {
     const mesh = new THREE.InstancedMesh(geometry, material, items.length);
@@ -115,8 +127,9 @@ const Manizales = (() => {
         if (roll < (d < 90 ? 0.62 : 0.38)) {
           const w = 11 + Math.random() * 5, h = 8 + Math.random() * 5, dp = 10 + Math.random() * 4;
           const ry = (Math.random() * 4 | 0) * Math.PI / 2 + (Math.random() - 0.5) * 0.3;
-          // el cuerpo se entierra un poco para que no flote en la pendiente
-          houses.push({ x, y: y + h / 2 - 2.5, z, sx: w, sy: h + 3, sz: dp, ry, color: pick(WALLS) });
+          // el cuerpo se entierra lo que haga falta para que no flote en la pendiente
+          const base = Math.min(y - 4, footing(land, x, z, w, dp, ry)), top = y + h - 1;
+          houses.push({ x, y: (base + top) / 2, z, sx: w, sy: top - base, sz: dp, ry, color: pick(WALLS) });
           roofs.push({ x, y: y + h - 1 + 2.4, z, sx: w * 0.82, sy: 4.8, sz: dp * 0.82, ry,
             color: pick([0xb5472f, 0xa63d28, 0xc4593a, 0x8c3b2a]) });
         } else if (roll < 0.8) {
@@ -445,5 +458,5 @@ const Manizales = (() => {
     buildTown(race, land, reserved);
   }
 
-  return { build, terrain, instances };
+  return { build, terrain, instances, footing };
 })();

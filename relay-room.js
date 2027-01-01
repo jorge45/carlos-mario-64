@@ -157,6 +157,13 @@ function receive(members, me, msg) {
       sendAll(withRole(members, "game"), { t: "btn", b: msg.b, p: msg.p, slot: me.state.slot || 1 });
       break;
 
+    case "axis":          // inclinación del joystick del celular, igual que "btn"
+      if (me.state.role !== "pad") return;
+      sendAll(withRole(members, "game"), {
+        t: "axis", x: Math.max(-1, Math.min(1, Number(msg.x) || 0)), slot: me.state.slot || 1,
+      });
+      break;
+
     case "ping":
       me.send({ t: "pong" });
       break;

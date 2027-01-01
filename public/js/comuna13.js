@@ -66,7 +66,9 @@ const Comuna13 = (() => {
     const free = (x, z, r) => reserved.every((s) => Math.hypot(s.x - x, s.z - z) > s.r + r);
 
     const house = (x, y, z, w, h, d, ry, sink) => {
-      houses.push({ x, y: y + h / 2 - sink / 2, z, sx: w, sy: h + sink, sz: d, ry, color: pick(PAINT) });
+      // sink = 0: segundo piso, apoyado en la casa de abajo
+      const base = sink ? Math.min(y - sink, Manizales.footing(land, x, z, w, d, ry)) : y;
+      houses.push({ x, y: (base + y + h) / 2, z, sx: w, sy: y + h - base, sz: d, ry, color: pick(PAINT) });
       roofs.push({ x, y: y + h + 0.4, z, sx: w + 1.2, sy: 0.8, sz: d + 1.2, ry, color: pick(ROOFS) });
     };
 
@@ -144,7 +146,7 @@ const Comuna13 = (() => {
       const { f, x, z } = track.point(u, (track.half + 7.5) * side);
       if (land.dist(x, z) < track.half + 6) continue;
       const g = new THREE.Group();
-      box(g, stone, 18, 12, 1.2, 0, -1, -0.7);
+      box(g, stone, 18, 30, 1.2, 0, -10, -0.7);          // muro hasta el suelo
       put(g, new THREE.PlaneGeometry(17, 7), new THREE.MeshLambertMaterial({ map: textures[i % 4] }), 0, 1.2, 0);
       g.position.set(x, f.pos.y + 2.5, z);
       g.rotation.y = Math.atan2(-f.normal.x * side, -f.normal.z * side);
@@ -162,7 +164,7 @@ const Comuna13 = (() => {
       const { f, x, z } = track.point(u, (track.half + 8) * side);
       if (land.dist(x, z) < track.half + 6) return;
       const g = new THREE.Group();
-      box(g, pole, 0.4, 10, 0.4, 0, 4, 0);
+      box(g, pole, 0.4, 24, 0.4, 0, -3, 0);              // parte enterrada
       put(g, new THREE.ConeGeometry(6, 2.6, 8), lambert([0xff7a1a, 0xe8389a, 0x25b7e8][i % 3], { flatShading: true }), 0, 10, 0);
       for (let k = 0; k < 4; k++) {
         box(g, lambert(PAINT[(i * 3 + k) % PAINT.length]), 2.4, 3, 0.3, -4 + k * 2.7, 2, 2);
